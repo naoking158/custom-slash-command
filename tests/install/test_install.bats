@@ -14,11 +14,15 @@ setup() {
 
   TMP="$BATS_TEST_TMPDIR"
   export HOME="$TMP"
-  unset MY_ORCA_PROFILE
+  unset MY_ORCA_PROFILE MY_TOOLKIT_DATA
   FAKE_BIN="$TMP/bin"
   mkdir -p "$FAKE_BIN"
   export PATH="$FAKE_BIN:$(path_without_orca)"
   if command -v orca >/dev/null; then return 1; fi
+}
+
+teardown() {
+  chmod -R u+w "$TMP" 2>/dev/null || true
 }
 
 # path_without_orca — $PATH minus every directory holding an orca executable.
@@ -373,6 +377,24 @@ agy_settings() { printf '%s' "$HOME/.gemini/antigravity-cli/settings.json"; }
   [ "$(ls -l "$(agy_settings)" | cut -c1-10)" = "-rw-------" ]
   run bash "$INSTALL"
   [ "$(jq '[.permissions.allow[] | select(. == "command(git status)")] | length' "$(agy_settings)")" -eq 1 ]
+}
+
+@test "agy shims: install links the guard's shims and lets the sandbox read them, check and uninstall follow" {
+  mkdir -p "$HOME/.gemini/antigravity-cli"
+  printf '{"permissions":{"allow":[]}}' >"$(agy_settings)"
+  run bash "$INSTALL"
+  [ "$status" -eq 0 ]
+  [ "$(readlink "$HOME/.gemini/antigravity-cli/bin/git")" = "$REPO_ROOT/scripts/hooks/shims/git" ]
+  [ "$(readlink "$HOME/.gemini/antigravity-cli/bin/gh")" = "$REPO_ROOT/scripts/hooks/shims/gh" ]
+  jq -e --arg a "read_file($REPO_ROOT)" --arg b "read_file($HOME/.claude/my-toolkit)" \
+    '.permissions.allow | index($a) and index($b)' "$(agy_settings)"
+  [ -x "$HOME/.claude/my-toolkit/git-hooks/pre-push" ]
+  rm "$HOME/.gemini/antigravity-cli/bin/gh"
+  run bash "$INSTALL" --check
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"MISSING"*"antigravity-cli/bin/gh"* ]]
+  run bash "$INSTALL" --uninstall
+  [ ! -e "$HOME/.gemini/antigravity-cli/bin/git" ]
 }
 
 @test "agy rules: check fails when a rule is missing, uninstall removes only ours" {

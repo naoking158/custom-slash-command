@@ -429,7 +429,7 @@ orca_problem() {
 # Antigravity's sandbox may not be able to write.
 agy_shims() {
   command -v agy >/dev/null 2>&1 || [ -d "$(parent_dir "$AGY_SETTINGS")" ] || return 0
-  local mode="$1" name rc=0 bin os arch
+  local mode="$1" name rc=0 bin os arch dir
   printf 'Antigravity outbound guard shims (%s)\n' "$AGY_BIN"
   for name in git gh; do
     rule_link "$mode" "$AGY_BIN/$name" "$REPO_ROOT/scripts/hooks/shims/$name" || rc=1
