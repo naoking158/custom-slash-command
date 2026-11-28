@@ -48,7 +48,7 @@ func (c *Call) path(f string) string {
 	return filepath.Join(c.Dir, f)
 }
 
-// readArg reads a file argument as gh reads it: - and /dev/stdin are
+// readArg reads a file argument as gh reads it; the names isStdin knows are
 // standard input.
 func (c *Call) readArg(f string) string {
 	if isStdin(f) {
@@ -84,29 +84,41 @@ func judged(check func()) (reason string) {
 // JudgeGh returns why gh may not run with c, or "".
 func JudgeGh(c *Call, env Env) string {
 	g := &guard{env: env}
-	return judged(func() { g.gh(c, groupFlagsLast(expandGhAlias(c.Args, c.Getenv, env.Home))) })
+	return judged(func() { g.gh(c, commandFirst(expandGhAlias(c.Args, c.Getenv, env.Home))) })
 }
 
-// groupFlagsLast moves the -R / --repo gh takes between a command group and
-// its command (`gh pr -R o/r merge 3`) after the command, where the command's
-// own grammar reads it.
-func groupFlagsLast(args []string) []string {
-	i := 1
-	for i < len(args) {
+// commandFirst puts gh's group and command first and every other argument
+// after them in order, finding the two as cobra does (stripFlags): a flag
+// written --name or -x without a value is taken to take the next word unless
+// it is a boolean flag gh has there (--help, -h, --version); any other flag
+// takes only its own word. gh reads the flags written before the command as
+// the command's own.
+func commandFirst(args []string) []string {
+	var cmds []int
+	for i := 0; i < len(args) && len(cmds) < 2; i++ {
 		a := args[i]
-		if a == "-R" || a == "--repo" {
-			i += 2
-		} else if strings.HasPrefix(a, "-R") || strings.HasPrefix(a, "--repo=") {
+		switch {
+		case a == "--":
+			i = len(args)
+		case a == "--help" || a == "-h" || a == "--version":
+		case strings.HasPrefix(a, "--") && !strings.Contains(a, "="),
+			len(a) == 2 && a[0] == '-':
 			i++
-		} else {
-			break
+		case strings.HasPrefix(a, "-"):
+		default:
+			cmds = append(cmds, i)
 		}
 	}
-	if i <= 1 || i >= len(args) {
+	if len(cmds) < 2 || (cmds[0] == 0 && cmds[1] == 1) {
 		return args
 	}
-	out := append([]string{args[0], args[i]}, args[1:i]...)
-	return append(out, args[i+1:]...)
+	out := []string{args[cmds[0]], args[cmds[1]]}
+	for i, a := range args {
+		if i != cmds[0] && i != cmds[1] {
+			out = append(out, a)
+		}
+	}
+	return out
 }
 
 var (

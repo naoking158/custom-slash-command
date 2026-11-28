@@ -265,9 +265,9 @@ func deny(reason string) {
 // realProgram returns the first name on PATH that is not the shim at
 // shimPath.
 func realProgram(name, shimPath string) string {
-	shim, err := filepath.EvalSymlinks(shimPath)
+	shimFile, err := filepath.EvalSymlinks(shimPath)
 	if err != nil {
-		shim = shimPath
+		shimFile = shimPath
 	}
 	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
 		if d == "" {
@@ -278,7 +278,7 @@ func realProgram(name, shimPath string) string {
 		if err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
 			continue
 		}
-		if r, err := filepath.EvalSymlinks(p); err == nil && r == shim {
+		if r, err := filepath.EvalSymlinks(p); err == nil && r == shimFile {
 			continue
 		}
 		return p

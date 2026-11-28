@@ -46,16 +46,13 @@ func EnsureHooksDir(env Env, bin string) error {
 	if err != nil {
 		return err
 	}
-	for _, n := range gitHookNames {
-		if err := os.WriteFile(filepath.Join(tmp, n), []byte(hookScript(bin, n)), 0o555); err != nil {
-			return err
-		}
-	}
-	if err := os.Chmod(tmp, 0o555); err != nil {
-		return err
-	}
 	link := tmp + ".link"
-	if err := os.Symlink(filepath.Base(tmp), link); err != nil {
+	if err := fillHooks(tmp, bin); err != nil || os.Symlink(filepath.Base(tmp), link) != nil {
+		_ = os.Chmod(tmp, 0o755)
+		_ = os.RemoveAll(tmp)
+		if err == nil {
+			err = os.ErrExist
+		}
 		return err
 	}
 	if st, err := os.Lstat(dir); err == nil && st.IsDir() {
@@ -68,6 +65,16 @@ func EnsureHooksDir(env Env, bin string) error {
 	}
 	removeOldHooks(parent, dir)
 	return nil
+}
+
+// fillHooks writes the hook scripts into dir and leaves it read-only.
+func fillHooks(dir, bin string) error {
+	for _, n := range gitHookNames {
+		if err := os.WriteFile(filepath.Join(dir, n), []byte(hookScript(bin, n)), 0o555); err != nil {
+			return err
+		}
+	}
+	return os.Chmod(dir, 0o555)
 }
 
 // removeOldHooks removes the hooks directories the link no longer names,

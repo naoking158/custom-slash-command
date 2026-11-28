@@ -26,8 +26,9 @@
 #   - The git shim (scripts/hooks/shims/git) denies push options that force,
 #     delete, push every branch or skip the hooks (--force*, --mirror, --all,
 #     --branches, --delete, --prune, --no-verify, +refspec, :refspec), read
-#     after the call's aliases, and runs git with core.hooksPath set to the
-#     guard's hooks directory after the call's own -c options.
+#     after the call's aliases, and send-pack / http-push, which push without
+#     the hooks. It runs git with core.hooksPath set to the guard's hooks
+#     directory after the call's own -c options.
 #   - git's pre-push hook denies what the push really sends: a deleted branch,
 #     a ref the remote has that the push would rewind (force), a branch of the
 #     default name (main, master, refs/remotes/<remote>/HEAD), and a commit
@@ -42,9 +43,11 @@
 # This hook itself:
 #   - checks Notion MCP writes for the same leaks (without the git-tracked
 #     test);
-#   - denies a gh or a git push started by a path (/usr/bin/git push, ~/bin/gh
-#     pr ...), which skips the shim, and a line that sets PATH and runs gh, or
-#     git push --no-verify, which may skip it;
+#   - denies a gh started by a path anywhere on the line (~/bin/gh pr ...), a
+#     git push started by a path (/usr/bin/git push) or a git by a path on a
+#     line that skips the hooks (--no-verify, core.hooksPath, send-pack,
+#     env -i / -u, GIT_CONFIG_*), which skip the shim, and a line that sets
+#     PATH outside quotes and runs gh, or git with one of those;
 #   - asks before `git push --tags` (a shim or hook cannot ask);
 #   - denies a Bash call that looks outbound (git push, gh pr / api / issue /
 #     release / gist / label) in a session whose shims and hooks are not on:

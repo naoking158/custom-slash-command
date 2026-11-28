@@ -157,16 +157,21 @@ var (
 		regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]\\](.*[^[:alnum:]_-])?)push([^[:alnum:]_-]|$)`),
 		regexp.MustCompile(`(^|[^[:alnum:]_.-])gh[[:space:]\\]+(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`),
 	}
-	// A gh or git started by a path, which does not go through the shim: the
-	// word a command starts with (after assignments and wrappers) is a path
-	// ending in /gh or /git.
-	cmdStart = `(^|[;&|({]|\$\(|` + "`" + `)[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|exec|command|nohup|time|nice|sudo)[[:space:]]+)*['"]?[^[:space:];&|()<>'"` + "`" + `]*`
-	pathGh   = regexp.MustCompile(cmdStart + `/gh['"]?[[:space:]]+['"]?(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`)
+	// A gh started by a path, which does not go through the shim, wherever
+	// it is on the line.
+	pathGh = regexp.MustCompile(`/gh['"]?[[:space:]]+['"]?(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`)
+	// A git push started by a path: as the word a command starts with (after
+	// assignments and wrappers), or anywhere with a way to skip the hooks.
+	cmdStart = `(^|[;&|({!]|\$\(|` + "`" + `|then|do|else)[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|exec|command|nohup|time|nice|sudo|xargs)[[:space:]]+)*['"]?[^[:space:];&|()<>'"` + "`" + `]*`
 	pathGit  = regexp.MustCompile(cmdStart + `/git['"]?[[:space:]](.*[^[:alnum:]_-])?(push|send-pack)([^[:alnum:]_-]|$)`)
-	// A PATH set on the line, which may put another gh or git before the shim.
-	pathSet  = regexp.MustCompile(`(^|[^[:alnum:]_])PATH\+?=`)
-	ghCall   = regexp.MustCompile(`(^|[^[:alnum:]_.-])gh[[:space:]]+(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`)
-	pushWord = regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]].*)?[[:space:]]push([^[:alnum:]_-]|$)`)
+	anyGit   = regexp.MustCompile(`/git['"]?[[:space:]]`)
+	// The ways a git skips the guard's hooks or pushes without them.
+	hookSkip = regexp.MustCompile(`(?i)--no-veri|hookspath|send-pack|http-push|--ignore-environment|--unset|env[[:space:]]+(-[^[:space:]]*[[:space:]]+)*-[a-z]*[iu]|GIT_CONFIG_(COUNT|KEY|VALUE|PARAMETERS)`)
+	// A PATH set outside quotes, which may put another gh or git before the
+	// shim.
+	pathSet = regexp.MustCompile(`(^|[^[:alnum:]_])PATH\+?=`)
+	ghCall  = regexp.MustCompile(`(^|[^[:alnum:]_.-])gh[[:space:]]`)
+	gitCall = regexp.MustCompile(`(^|[^[:alnum:]_.-])git[[:space:]]`)
 	// git push --tags, with the abbreviations git takes.
 	tagPush = regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]].*)?[[:space:]]push([[:space:]].*)?[[:space:]]['"]?--(tags?|ta)(['"[:space:]]|$)`)
 )
@@ -204,15 +209,40 @@ func (g *guard) run(payload []byte) {
 		}
 		return
 	}
-	if anyLine(cmd, pathGh) || anyLine(cmd, pathGit) {
+	bare := unquoted(cmd)
+	if anyLine(cmd, pathGh) || anyLine(bare, pathGit) || (anyLine(bare, anyGit) && anyLine(cmd, hookSkip)) {
 		decide("deny", "パスを付けて起動した gh や git push は shim を通らず検査されない。gh / git は名前で呼ぶ")
 	}
-	if anyLine(cmd, pathSet) && (anyLine(cmd, ghCall) || (anyLine(cmd, pushWord) && strings.Contains(cmd, "--no-veri"))) {
+	if anyLine(bare, pathSet) && (anyLine(cmd, ghCall) || (anyLine(cmd, gitCall) && anyLine(cmd, hookSkip))) {
 		decide("deny", "同じ行で PATH を変えると gh や git が shim を通らないことがある。PATH を変えるコマンドと gh / git push を別の Bash 呼び出しに分ける")
 	}
 	if anyLine(cmd, tagPush) {
 		decide("ask", "tag の push は deploy を起こしうる")
 	}
+}
+
+// unquoted returns s with the text inside quotes left out.
+func unquoted(s string) string {
+	var b strings.Builder
+	var q byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case q == 0 && c == '\\' && i+1 < len(s):
+			b.WriteByte(c)
+			i++
+			b.WriteByte(s[i])
+		case q == 0 && (c == '\'' || c == '"'):
+			q = c
+		case q == c:
+			q = 0
+		case q == '"' && c == '\\':
+			i++
+		case q == 0:
+			b.WriteByte(c)
+		}
+	}
+	return b.String()
 }
 
 // active reports whether the shims and hooks are on for the call: the

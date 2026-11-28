@@ -675,9 +675,21 @@ var guardTests = []struct {
 			f.tmp + `/stub/gh pr merge 3`,
 			`PATH=/usr/bin:$PATH gh pr view 3`,
 			`PATH=/opt/x:$PATH git push --no-verify origin feature/x`,
+			`gh pr --squash=true merge 3`,
+			`gh pr -sd merge 3`,
+			`gh -R o/r pr merge 3`,
+			`gh pr --add-label=human-approved edit 3`,
+			`gh pr --body="fix H001" comment 3`,
+			`if true; then ` + f.tmp + `/stub/gh pr merge 3; fi`,
+			`echo 3 | xargs ` + f.tmp + `/stub/gh pr merge`,
+			`nice -n 5 ` + f.tmp + `/stub/gh pr merge 3`,
+			`PATH=/usr/bin:$PATH git -c core.hooksPath=/dev/null push origin HEAD:main`,
+			`PATH=/usr/bin:$PATH git send-pack origin HEAD:refs/heads/main`,
+			`/usr/bin/env -i /usr/bin/git push origin HEAD:main`,
 		} {
 			f.guard(c).deny()
 		}
+		f.guard(`gh pr comment 3 --body "set PATH=/x first"`).allow()
 		f.guard(`printf '{"body":"fixed in abc123"}' | gh api -X POST repos/o/r/issues/1/comments --input /dev/fd/0`).allow()
 		if in, _ := os.ReadFile(filepath.Join(f.tmp, "gh.stdin")); !strings.Contains(string(in), "abc123") {
 			f.t.Fatalf("gh did not get the input the guard read: %q", in)
