@@ -689,12 +689,19 @@ var guardTests = []struct {
 		} {
 			f.guard(c).deny()
 		}
-		f.guard(`gh pr comment 3 --body "set PATH=/x first"`).allow()
+		f.guard(`env -i git push origin HEAD:main`).deny()
+		f.guard(`env - PATH=/usr/bin gh pr view 3`).deny()
+		f.write("leak.json", `{"body":"fixed H001"}`)
+		f.write("leak.md", "fixed H001\n")
+		f.guard(`gh api --silent --input ` + f.tmp + `/leak.json repos/o/r/issues/1/comments`).deny()
+		f.guard(`gh api -i -F body=@` + f.tmp + `/leak.md repos/o/r/issues/1/comments`).deny()
+		f.guard(`gh pr comment 3 --body "set PATH=/x first"`).deny()
+		f.guard(`git config --unset user.signingkey && git push origin feature/x`).allow()
 		f.guard(`printf '{"body":"fixed in abc123"}' | gh api -X POST repos/o/r/issues/1/comments --input /dev/fd/0`).allow()
 		if in, _ := os.ReadFile(filepath.Join(f.tmp, "gh.stdin")); !strings.Contains(string(in), "abc123") {
 			f.t.Fatalf("gh did not get the input the guard read: %q", in)
 		}
-		f.guard(`ls -la /usr/bin/git && git push origin feature/x`).allow()
+		f.guard(`ls -la /usr/bin/git && git push origin feature/x`).deny()
 		f.guard(`export PATH=/opt/x:$PATH; git push origin feature/x`).allow()
 	}},
 	{"words the line parser read as setting a variable do not stop a push", func(f *fx) {

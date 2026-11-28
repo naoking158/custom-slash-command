@@ -87,17 +87,23 @@ func JudgeGh(c *Call, env Env) string {
 	return judged(func() { g.gh(c, commandFirst(expandGhAlias(c.Args, c.Getenv, env.Home))) })
 }
 
-// commandFirst puts gh's group and command first and every other argument
-// after them in order, finding the two as cobra does (stripFlags): a flag
-// written --name or -x without a value is taken to take the next word unless
-// it is a boolean flag gh has there (--help, -h, --version); any other flag
-// takes only its own word. gh reads the flags written before the command as
-// the command's own.
+// ghGroups are the gh command groups the guard judges a command of.
+var ghGroups = map[string]bool{"pr": true, "issue": true, "release": true, "gist": true, "label": true}
+
+// commandFirst puts gh's group and its command first and every other
+// argument after them in order, finding the two as cobra does (stripFlags):
+// an empty word is skipped; a flag written --name or -x without a value is
+// taken to take the next word unless it is a boolean flag gh has there
+// (--help, -h, --version); any other flag takes only its own word. gh reads
+// the flags written before the command as the command's own. Arguments whose
+// first command word is not one of ghGroups (api among them) are left as
+// they are.
 func commandFirst(args []string) []string {
 	var cmds []int
 	for i := 0; i < len(args) && len(cmds) < 2; i++ {
 		a := args[i]
 		switch {
+		case a == "":
 		case a == "--":
 			i = len(args)
 		case a == "--help" || a == "-h" || a == "--version":
@@ -109,12 +115,12 @@ func commandFirst(args []string) []string {
 			cmds = append(cmds, i)
 		}
 	}
-	if len(cmds) < 2 || (cmds[0] == 0 && cmds[1] == 1) {
+	if len(cmds) < 2 || !ghGroups[args[cmds[0]]] || (cmds[0] == 0 && cmds[1] == 1) {
 		return args
 	}
 	out := []string{args[cmds[0]], args[cmds[1]]}
 	for i, a := range args {
-		if i != cmds[0] && i != cmds[1] {
+		if i != cmds[0] && i != cmds[1] && a != "" {
 			out = append(out, a)
 		}
 	}
