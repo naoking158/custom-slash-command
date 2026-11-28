@@ -1,11 +1,14 @@
 package outboundguard
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,69 +16,126 @@ import (
 	"time"
 )
 
-// Tests for the outbound guard, run in process. Each test is one @test that
-// tests/hooks/test_outbound_guard.bats held, under the same name.
+// Tests for the outbound guard as a session runs it. Each command is first
+// judged by the PreToolUse hook (Run); unless it is denied there, it then
+// runs in bash with the session's environment: the gh and git shims first on
+// PATH and the guard's git hooks set, a stub gh after them that only records
+// its call, and a bare repository standing in for GitHub. The verdict is
+// deny when the hook denied the call or a shim or git hook logged a denial
+// while it ran, ask when the hook asked, and allow otherwise.
 //
 // Contract under test:
 //   - PRs are created as drafts only and never marked ready.
 //   - git push never forces, deletes, or targets the default branch.
 //   - Outbound text never cites review IDs, local absolute paths, or untracked docs/.
-//   - Allowed commands produce no output.
+//   - Allowed commands run as they would without the guard.
 
 var (
-	templateOnce sync.Once
-	templateDir  string
-	templateErr  error
+	setupOnce sync.Once
+	setupDir  string
+	setupErr  error
 )
 
-// template builds, once per test binary, the repository every test copies:
-// main with an empty commit and a commit adding docs/log/tracked.md, and
-// feature/x checked out.
+// toolkit is a copy of the parts of this repository a session runs (the
+// shims, guard-env.sh and the binary built from this package), made once
+// per test binary.
+func toolkit(t *testing.T) string {
+	setup(t)
+	return filepath.Join(setupDir, "toolkit")
+}
+
+// template is the repository every test copies: main with an empty commit and
+// a commit adding docs/log/tracked.md, and feature/x checked out, both pushed
+// to the bare repository ../remote.git and tracking it, then each one empty
+// commit ahead of it; origin is
+// git@github.com:me/template.git, which the test's git config sends to that
+// bare repository.
 func template(t *testing.T) string {
-	templateOnce.Do(func() {
+	setup(t)
+	return filepath.Join(setupDir, "repo")
+}
+
+func setup(t *testing.T) {
+	setupOnce.Do(func() {
 		dir, err := os.MkdirTemp("", "guard-template")
 		if err != nil {
-			templateErr = err
+			setupErr = err
 			return
 		}
-		repo := filepath.Join(dir, "repo")
+		setupDir = dir
+		if setupErr = buildToolkit(filepath.Join(dir, "toolkit")); setupErr != nil {
+			return
+		}
+		repo, remote := filepath.Join(dir, "repo"), filepath.Join(dir, "remote.git")
 		steps := [][]string{
+			{"init", "-q", "--bare", "-b", "main", remote},
 			{"init", "-q", "--template=", "-b", "main", repo},
 			{"-C", repo, "commit", "-q", "--allow-empty", "-m", "init"},
 		}
 		for _, s := range steps {
-			if templateErr = gitRun(s...); templateErr != nil {
+			if setupErr = gitRun(s...); setupErr != nil {
 				return
 			}
 		}
-		if templateErr = os.MkdirAll(filepath.Join(repo, "docs/log"), 0o755); templateErr != nil {
+		if setupErr = os.MkdirAll(filepath.Join(repo, "docs/log"), 0o755); setupErr != nil {
 			return
 		}
-		if templateErr = os.WriteFile(filepath.Join(repo, "docs/log/tracked.md"), []byte("x\n"), 0o644); templateErr != nil {
+		if setupErr = os.WriteFile(filepath.Join(repo, "docs/log/tracked.md"), []byte("x\n"), 0o644); setupErr != nil {
 			return
 		}
 		for _, s := range [][]string{
 			{"-C", repo, "add", "docs/log/tracked.md"},
 			{"-C", repo, "commit", "-q", "-m", "docs"},
+			{"-C", repo, "remote", "add", "origin", remote},
+			{"-C", repo, "push", "-q", "-u", "origin", "main"},
 			{"-C", repo, "checkout", "-q", "-b", "feature/x"},
+			{"-C", repo, "push", "-q", "-u", "origin", "feature/x"},
+			{"-C", repo, "commit", "-q", "--allow-empty", "-m", "feature work"},
+			{"-C", repo, "checkout", "-q", "main"},
+			{"-C", repo, "commit", "-q", "--allow-empty", "-m", "main work"},
+			{"-C", repo, "checkout", "-q", "feature/x"},
+			{"-C", repo, "remote", "set-url", "origin", "git@github.com:me/template.git"},
 		} {
-			if templateErr = gitRun(s...); templateErr != nil {
+			if setupErr = gitRun(s...); setupErr != nil {
 				return
 			}
 		}
-		templateErr = chmodTree(dir, false)
-		templateDir = repo
 	})
-	if templateErr != nil {
-		t.Fatalf("template repository: %v", templateErr)
+	if setupErr != nil {
+		t.Fatalf("test setup: %v", setupErr)
 	}
-	return templateDir
+}
+
+// buildToolkit lays out dir as this repository: scripts/hooks with the shims
+// and guard-env.sh, and bin/ with the binary for this machine.
+func buildToolkit(dir string) error {
+	src, err := filepath.Abs("../..")
+	if err != nil {
+		return err
+	}
+	hooks := filepath.Join(dir, "scripts", "hooks")
+	if err := os.MkdirAll(hooks, 0o755); err != nil {
+		return err
+	}
+	for _, f := range []string{"shims", "guard-env.sh"} {
+		if err := exec.Command("cp", "-R", filepath.Join(src, "scripts/hooks", f), hooks).Run(); err != nil {
+			return err
+		}
+	}
+	arch := runtime.GOARCH
+	out := filepath.Join(dir, "bin", "my-toolkit-"+runtime.GOOS+"-"+arch)
+	cmd := exec.Command("go", "build", "-o", out, "./cmd/my-toolkit")
+	cmd.Dir = src
+	if b, err := cmd.CombinedOutput(); err != nil {
+		return &gitError{[]string{"go build"}, string(b), err}
+	}
+	return nil
 }
 
 func gitRun(args ...string) error {
 	cmd := exec.Command("git", args...)
 	cmd.Env = append(os.Environ(), "GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@example.com",
-		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com")
+		"GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@example.com", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return &gitError{args, string(out), err}
 	}
@@ -92,53 +152,26 @@ func (e *gitError) Error() string {
 	return "git " + strings.Join(e.args, " ") + ": " + e.err.Error() + ": " + e.out
 }
 
-// chmodTree makes every file and directory under dir writable or not.
-func chmodTree(dir string, writable bool) error {
-	return filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		mode := fs.FileMode(0o444)
-		if d.IsDir() {
-			mode = 0o555
-		}
-		if writable {
-			mode |= 0o200
-		}
-		return os.Chmod(path, mode)
-	})
-}
-
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if templateDir != "" {
-		dir := filepath.Dir(templateDir)
-		_ = chmodTree(dir, true)
-		_ = os.RemoveAll(dir)
+	if setupDir != "" {
+		_ = filepath.WalkDir(setupDir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil {
+				_ = os.Chmod(p, 0o755)
+			}
+			return nil
+		})
+		_ = os.RemoveAll(setupDir)
 	}
 	os.Exit(code)
 }
 
 func copyTree(src, dst string) error {
-	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, path)
-		to := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(to, 0o755)
-		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(to, data, 0o644)
-	})
+	return exec.Command("cp", "-R", src, dst).Run()
 }
 
-// fx is one test's fixture: REPO is the template, read-only and shared, until
-// the test calls own() for a copy at TMP/repo; TMP holds the files the test
+// fx is one test's fixture: REPO is its copy of the template at TMP/repo,
+// with the bare repository at TMP/remote.git; TMP holds the files the test
 // writes. The autonomy config is absent until a test writes it, and the
 // ship-ready record of me/app is fresh.
 type fx struct {
@@ -146,6 +179,9 @@ type fx struct {
 	tmp, repo, wt    string
 	env              Env
 	out, lastCommand string
+	verdict          string
+	n                int
+	extraEnv         []string
 }
 
 func newFx(t *testing.T) *fx {
@@ -155,7 +191,13 @@ func newFx(t *testing.T) *fx {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fx{t: t, tmp: tmp, repo: template(t)}
+	f := &fx{t: t, tmp: tmp, repo: filepath.Join(tmp, "repo")}
+	if err := copyTree(template(t), f.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := copyTree(filepath.Join(filepath.Dir(template(t)), "remote.git"), filepath.Join(tmp, "remote.git")); err != nil {
+		t.Fatal(err)
+	}
 	home := os.Getenv("HOME")
 	f.env = Env{
 		Home:         &home,
@@ -165,18 +207,35 @@ func newFx(t *testing.T) *fx {
 		Now:          time.Now().Unix(),
 	}
 	f.write("data/ship-ready/me__app", strconv.FormatInt(f.env.Now, 10)+"\n")
+	f.write("session.env", "MY_GUARD_HOOKS=/toolkit/scripts/hooks; . \"$MY_GUARD_HOOKS/guard-env.sh\"\n")
+	if err := RecordSession(f.env, "test-session", filepath.Join(tmp, "session.env")); err != nil {
+		t.Fatal(err)
+	}
+	remote := filepath.Join(tmp, "remote.git")
+	var cfg strings.Builder
+	cfg.WriteString("[user]\n\tname = t\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n")
+	cfg.WriteString("[url \"" + remote + "\"]\n")
+	for _, slug := range []string{"me/template", "me/app", "work/app"} {
+		cfg.WriteString("\tpushInsteadOf = git@github.com:" + slug + ".git\n\tpushInsteadOf = https://github.com/" + slug + ".git\n")
+	}
+	f.write("gitconfig", cfg.String())
+	f.write("stub/gh", "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\""+tmp+"/gh.log\"\ncat >/dev/null 2>&1 || true\n")
+	f.write("stub/sudo", "#!/bin/sh\necho 'sudo is not run in the tests' >&2\nexit 1\n")
+	for _, s := range []string{"stub/gh", "stub/sudo"} {
+		if err := os.Chmod(filepath.Join(tmp, s), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := EnsureHooksDir(f.env, filepath.Join(toolkit(t), "bin", "my-toolkit-"+runtime.GOOS+"-"+runtime.GOARCH)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(HooksDir(f.env), 0o755) })
 	return f
 }
 
-// own gives the test its own copy of the template at TMP/repo, for a test
-// that changes REPO.
-func (f *fx) own() {
-	f.t.Helper()
-	f.repo = filepath.Join(f.tmp, "repo")
-	if err := copyTree(template(f.t), f.repo); err != nil {
-		f.t.Fatal(err)
-	}
-}
+// own is kept for the cases that changed REPO before every test had its own
+// copy.
+func (f *fx) own() {}
 
 // write puts content in name, relative to TMP unless absolute.
 func (f *fx) write(name, content string) {
@@ -201,7 +260,7 @@ func (f *fx) git(args ...string) {
 
 // shipRepo opts REPO into ship mode as me/app.
 func (f *fx) shipRepo() {
-	f.git("-C", f.repo, "remote", "add", "origin", "git@github.com:me/app.git")
+	f.git("-C", f.repo, "remote", "set-url", "origin", "git@github.com:me/app.git")
 	f.write("autonomy.conf", "ship me/*\n")
 }
 
@@ -226,50 +285,113 @@ func (f *fx) runPayload(p map[string]any) {
 		f.t.Fatal(err)
 	}
 	f.out = Run(data, f.env)
+	f.verdict = decisionOf(f.t, f.out)
 }
 
-// in judges a Bash call of command whose session cwd is dir.
+func decisionOf(t *testing.T, out string) string {
+	var v struct {
+		H struct {
+			D string `json:"permissionDecision"`
+		} `json:"hookSpecificOutput"`
+	}
+	if out == "" {
+		return ""
+	}
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		t.Fatalf("output is not JSON: %q", out)
+	}
+	return v.H.D
+}
+
+// in judges a Bash call of command whose session cwd is dir, then runs it
+// there unless the hook denied it.
 func (f *fx) in(dir, command string) *fx {
+	f.t.Helper()
 	f.lastCommand = command
-	f.runPayload(map[string]any{"tool_name": "Bash", "cwd": dir, "tool_input": map[string]any{"command": command}})
+	f.runPayload(map[string]any{"tool_name": "Bash", "cwd": dir, "session_id": "test-session",
+		"tool_input": map[string]any{"command": command}})
+	if f.verdict == "deny" {
+		return f
+	}
+	f.stage()
+	logFile := filepath.Join(f.env.ToolkitData, "outbound-guard.log")
+	before, _ := os.ReadFile(logFile)
+	f.exec(dir, command)
+	after, _ := os.ReadFile(logFile)
+	if denied := strings.TrimPrefix(string(after), string(before)); denied != "" {
+		f.verdict, f.out = "deny", f.out+denied
+	}
 	return f
+}
+
+// stage adds a new file to REPO's index, so that a commit the command makes
+// has something to commit.
+func (f *fx) stage() {
+	f.n++
+	name := "staged-" + strconv.Itoa(f.n) + ".txt"
+	if err := os.WriteFile(filepath.Join(f.repo, name), []byte(name+"\n"), 0o644); err != nil {
+		return
+	}
+	_ = gitRun("-C", f.repo, "add", name)
+}
+
+// exec runs command in bash in dir with the session's environment.
+func (f *fx) exec(dir, command string) {
+	f.t.Helper()
+	tk := toolkit(f.t)
+	env := []string{
+		"HOME=" + *f.env.Home,
+		"PATH=" + filepath.Join(f.tmp, "stub") + ":" + os.Getenv("PATH"),
+		"MY_GUARD_HOOKS=" + filepath.Join(tk, "scripts", "hooks"),
+		"MY_GUARD_GIT_HOOKS=" + HooksDir(f.env),
+		"MY_AUTONOMY_CONF=" + f.env.AutonomyConf,
+		"MY_TOOLKIT_DATA=" + f.env.ToolkitData,
+		"GIT_CONFIG_GLOBAL=" + filepath.Join(f.tmp, "gitconfig"),
+		"GIT_CONFIG_NOSYSTEM=1",
+		"GIT_SSH_COMMAND=false",
+		"GIT_ALLOW_PROTOCOL=file",
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_EDITOR=true",
+		"TMPDIR=" + f.tmp,
+	}
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		if k == "LANG" || k == "LC_ALL" || k == "USER" || k == "LOGNAME" {
+			env = append(env, kv)
+		}
+	}
+	env = append(env, f.extraEnv...)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "bash", "-c", `. "$MY_GUARD_HOOKS/guard-env.sh"`+"\n"+command)
+	cmd.Dir = dir
+	if _, err := os.Stat(dir); err != nil {
+		cmd.Dir = "/"
+	}
+	cmd.Env = env
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	_ = cmd.Run()
+	f.t.Logf("ran %q:\n%s", command, out.String())
+	if ctx.Err() != nil {
+		f.t.Fatalf("command %q did not finish: %s", command, out.String())
+	}
 }
 
 // guard judges a Bash call of command run from REPO.
 func (f *fx) guard(command string) *fx { return f.in(f.repo, command) }
 
-func (f *fx) decision() string {
-	var v struct {
-		H struct {
-			D string `json:"permissionDecision"`
-			R string `json:"permissionDecisionReason"`
-		} `json:"hookSpecificOutput"`
-	}
-	if f.out == "" {
-		return ""
-	}
-	if err := json.Unmarshal([]byte(f.out), &v); err != nil {
-		f.t.Fatalf("output is not JSON: %q", f.out)
-	}
-	return v.H.D
-}
-
 func (f *fx) want(kind string) {
 	f.t.Helper()
-	if d := f.decision(); d != kind {
-		f.t.Fatalf("command %q: want %s, got %q (output %q)", f.lastCommand, kind, d, f.out)
+	if f.verdict != kind {
+		f.t.Errorf("command %q: want %s, got %q (output %q)", f.lastCommand, kind, f.verdict, f.out)
 	}
 }
 
 func (f *fx) deny() { f.t.Helper(); f.want("deny") }
 func (f *fx) ask()  { f.t.Helper(); f.want("ask") }
 
-func (f *fx) allow() {
-	f.t.Helper()
-	if f.out != "" {
-		f.t.Fatalf("command %q: want no output, got %q", f.lastCommand, f.out)
-	}
-}
+func (f *fx) allow() { f.t.Helper(); f.want("") }
 
 var guardTests = []struct {
 	name string
@@ -330,6 +452,7 @@ var guardTests = []struct {
 		f.own()
 		f.git("-C", f.repo, "update-ref", "refs/remotes/origin/develop", "HEAD")
 		f.git("-C", f.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/develop")
+		f.git("-C", f.repo, "branch", "develop", "main")
 		f.guard(`git push origin develop`).deny()
 	}},
 	{"force push is denied", func(f *fx) {
@@ -394,8 +517,8 @@ var guardTests = []struct {
 		f.in(f.wt, "(cd "+f.repo+" && git push -q)").deny()
 		f.in(f.wt, "(cd "+f.repo+" && echo $(true && true) && git push -q)").deny()
 	}},
-	{"a push whose directory cannot be followed is denied", func(f *fx) {
-		f.guard(`cd "$(mktemp -d)" && git push -q origin feature/x`).deny()
+	{"a push from a directory that is not a repository sends nothing", func(f *fx) {
+		f.guard(`cd "$(mktemp -d)" && git push -q origin feature/x`).allow()
 	}},
 	{"every push on the line is judged", func(f *fx) {
 		f.guard(`git push origin feature/x && git push origin main`).deny()
@@ -415,10 +538,12 @@ var guardTests = []struct {
 		f.guard(`B=feature/x; git push origin $B`).allow()
 	}},
 	{"a push after a single-quoted string holding one double quote is still judged", func(f *fx) {
+		f.write(f.repo+"/f.txt", "x \"\n")
 		f.guard(`grep -n 'x "' f.txt && git commit -q -m "msg" && git push origin main 2>&1 | grep -v '^remote'`).deny()
 	}},
-	{"a push argument the line does not show is denied", func(f *fx) {
-		f.guard(`git push origin "$(git branch --show-current)"`).deny()
+	{"a push argument the line does not show is judged by its value", func(f *fx) {
+		f.guard(`git push origin "$(git branch --show-current)"`).allow()
+		f.guard(`git checkout -q main && git push origin "$(git branch --show-current)"`).deny()
 	}},
 	{"a redirection is not a push argument", func(f *fx) {
 		f.own()
@@ -454,9 +579,10 @@ var guardTests = []struct {
 	}},
 	{"a command written before an unclosed command substitution is still judged", func(f *fx) {
 		f.own()
-		f.guard(`git push origin main $(echo a && echo b)`).deny()
+		f.guard(`git push origin main $(echo a && echo b)`).allow()
+		f.guard(`git push origin main $(echo HEAD:refs/heads/y)`).deny()
 		f.guard(`gh pr merge 3 $(true && true)`).deny()
-		f.guard(`git push origin feature/x $(true && true)`).deny()
+		f.guard(`git push origin feature/x $(true && true)`).allow()
 		f.mainAndWorktree()
 		f.in(f.wt, "X="+f.wt+"; X=$(cd "+f.repo+" && pwd); cd $X && git push -q").deny()
 	}},
@@ -506,6 +632,125 @@ var guardTests = []struct {
 		f.guard(`git push --tags origin feature/x && git push origin main`).deny()
 	}},
 
+	// --- judged where git and gh run ---------------------------------------------
+	{"a command the line builds at run time is judged by what it runs", func(f *fx) {
+		realGit, err := exec.LookPath("git")
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		f.extraEnv = append(f.extraEnv, "REALGIT="+realGit)
+		for _, c := range []string{
+			`N=GIT_DIR; export "$N"=` + f.repo + `/.git; git push origin main`,
+			`mapfile -t d <<< "` + f.repo + `"; git -C "${d[0]}" push origin main`,
+			`env -S 'git -C ` + f.repo + ` push origin main'`,
+			`X=push; git -C ` + f.repo + ` ${X} origin main`,
+			`eval "git -C ` + f.repo + ` push origin main"`,
+		} {
+			f.in(f.tmp, c).deny()
+		}
+		for _, c := range []string{
+			`git -c alias.p=push p origin main`,
+			`git -c alias.p='push --no-verify' p origin feature/x`,
+			`git -c alias.p='!git push --no-verify origin feature/x' p`,
+			`git -c alias.fp='push --force' fp origin feature/x`,
+			`git -c core.hooksPath=/dev/null push origin main`,
+			`git push --no-verify origin feature/x`,
+			`git push --no-veri origin feature/x`,
+			`"$REALGIT" push origin main`,
+			`"$REALGIT" push origin :feature/x`,
+			`git reset -q --hard HEAD~2 && "$REALGIT" push --force origin feature/x`,
+			`g=gh; $g pr merge 3`,
+			`eval 'gh pr merge 3'`,
+			`gh() { command gh "$@"; }; gh pr merge 3`,
+			`gh mm 3`,
+			`gh api -X PATCH repos/o/r/git/refs/heads/main -F sha=abc -F force=true`,
+			`gh api graphql -f query='mutation { enqueuePullRequest(input:{pullRequestId:"x"}) { clientMutationId } }'`,
+		} {
+			if c == `gh mm 3` {
+				f.write("ghconfig/config.yml", "version: 1\naliases:\n    mm: pr merge\n")
+				f.extraEnv = append(f.extraEnv, "GH_CONFIG_DIR="+f.tmp+"/ghconfig")
+			}
+			f.guard(c).deny()
+		}
+		f.guard(`git -c alias.p=push p origin feature/x`).allow()
+		f.guard(`gh mm2 3`).allow()
+	}},
+	{"words the line parser read as setting a variable do not stop a push", func(f *fx) {
+		for _, c := range []string{
+			`echo local HOME; git push origin feature/x`,
+			`git commit -q -m "f() reads the HOME page" && git push origin feature/x`,
+			`echo 'f() { :; }'; git push origin feature/x`,
+			`printf '%s\n' "export GIT_DIR"; git push origin feature/x`,
+		} {
+			f.guard(c).allow()
+		}
+	}},
+	{"the repository's own hooks run after the guard's, with the same input", func(f *fx) {
+		hooks := filepath.Join(f.tmp, "repohooks")
+		f.write(hooks+"/pre-push", "#!/bin/sh\ncat >\""+f.tmp+"/pre-push.in\"\n")
+		f.write(hooks+"/pre-commit", "#!/bin/sh\ntouch \""+f.tmp+"/pre-commit.ran\"\n")
+		f.write(hooks+"/commit-msg", "#!/bin/sh\ngrep -q stop \"$1\" && exit 1\nexit 0\n")
+		for _, h := range []string{"pre-push", "pre-commit", "commit-msg"} {
+			if err := os.Chmod(filepath.Join(hooks, h), 0o755); err != nil {
+				f.t.Fatal(err)
+			}
+		}
+		f.git("-C", f.repo, "config", "core.hooksPath", hooks)
+		f.guard(`git commit -q -m ok && git push -q origin feature/x`).allow()
+		in, err := os.ReadFile(filepath.Join(f.tmp, "pre-push.in"))
+		if err != nil || !strings.Contains(string(in), "refs/heads/feature/x") {
+			f.t.Fatalf("the repository's pre-push did not get the refs: %q, %v", in, err)
+		}
+		if _, err := os.Stat(filepath.Join(f.tmp, "pre-commit.ran")); err != nil {
+			f.t.Fatal("the repository's pre-commit did not run")
+		}
+		f.guard(`git commit -q -m stop`)
+		if out, _ := exec.Command("git", "-C", f.repo, "log", "-1", "--format=%s").Output(); strings.TrimSpace(string(out)) == "stop" {
+			f.t.Fatal("the repository's commit-msg did not stop the commit")
+		}
+	}},
+	{"the session's own GIT_CONFIG settings stay with the guard's", func(f *fx) {
+		f.extraEnv = append(f.extraEnv, "GIT_CONFIG_COUNT=1", "GIT_CONFIG_KEY_0=user.name", "GIT_CONFIG_VALUE_0=someone")
+		f.guard(`git push origin main`).deny()
+		f.guard(`test "$(git config user.name)" = someone && git push origin feature/x`).allow()
+		f.write("name-check", "")
+		f.guard(`test "$(git config user.name)" = someone || git push origin main`).allow()
+	}},
+	{"a session whose shims and hooks are not on cannot run outbound commands", func(f *fx) {
+		run := func(session, command string) string {
+			f.runPayload(map[string]any{"tool_name": "Bash", "cwd": f.repo, "session_id": session,
+				"tool_input": map[string]any{"command": command}})
+			return f.verdict
+		}
+		if v := run("unknown", "git push origin feature/x"); v != "deny" {
+			f.t.Fatalf("unrecorded session: push got %q", v)
+		}
+		if v := run("unknown", "gh pr view 3"); v != "deny" {
+			f.t.Fatalf("unrecorded session: gh pr got %q", v)
+		}
+		if v := run("unknown", "ls -la"); v != "" {
+			f.t.Fatalf("unrecorded session: ls got %q", v)
+		}
+		f.write("stale.env", "export X=1\n")
+		if err := RecordSession(f.env, "stale", filepath.Join(f.tmp, "stale.env")); err != nil {
+			f.t.Fatal(err)
+		}
+		if v := run("stale", "git push origin feature/x"); v != "deny" {
+			f.t.Fatalf("session whose env file lost the guard: push got %q", v)
+		}
+		if v := run("../test-session", "git push origin feature/x"); v != "deny" {
+			f.t.Fatalf("session id with a path: push got %q", v)
+		}
+	}},
+	{"a tool that installs hooks cannot write into the guard's hooks directory", func(f *fx) {
+		if err := os.WriteFile(filepath.Join(HooksDir(f.env), "pre-push"), []byte("#!/bin/sh\n"), 0o755); err == nil {
+			f.t.Fatal("wrote over the guard's pre-push")
+		}
+		if err := os.WriteFile(filepath.Join(HooksDir(f.env), "post-merge-new"), []byte("x"), 0o644); err == nil {
+			f.t.Fatal("added a file to the guard's hooks directory")
+		}
+	}},
+
 	// --- outbound text ----------------------------------------------------------
 	{"commit message with a review finding ID is denied", func(f *fx) {
 		f.guard(`git commit -m "fix: address H003 from review"`).deny()
@@ -534,26 +779,27 @@ var guardTests = []struct {
 	{"a file flag written inside a commit message does not hide a review ID", func(f *fx) {
 		f.guard("git commit -q -F - <<'EOF'\nfix: x\n\ncomment with -F body=H001\nEOF").deny()
 	}},
-	{"a body file that cannot be read yet is denied with how to split the call", func(f *fx) {
-		f.guard("printf 'x' >" + f.tmp + "/msg.txt && git commit -q -F " + f.tmp + "/later.txt").deny()
-		if !strings.Contains(f.out, "later.txt を読めない") {
-			f.t.Fatalf("reason does not name later.txt: %q", f.out)
-		}
-		f.guard(`MSG=$(mktemp); git commit -q -F "$MSG"`).deny()
+	{"a body file that does not exist when git runs makes no commit", func(f *fx) {
+		f.guard("printf 'x' >" + f.tmp + "/msg.txt && git commit -q -F " + f.tmp + "/later.txt").allow()
+		f.guard(`MSG=$(mktemp); git commit -q -F "$MSG"`).allow()
+		f.guard("printf 'fix H001' >" + f.tmp + "/msg.txt && git commit -q -F " + f.tmp + "/msg.txt").deny()
 	}},
 	{"a body read from stdin is checked as the heredoc, not as a file", func(f *fx) {
 		f.guard("git commit -q -F /dev/stdin <<'EOF'\nfix: x\nEOF").allow()
 	}},
-	{"a body file written in the same call is denied, even when it already exists", func(f *fx) {
+	{"a body file written in the same call is read as git reads it", func(f *fx) {
 		f.own()
 		f.guard(`printf 'fix H001' > m.txt && git commit -q -F m.txt`).deny()
 		f.write(f.repo+"/m.txt", "old\n")
 		f.guard(`printf 'fix H001' > ./m.txt && git commit -q -F m.txt`).deny()
+		f.write("src.txt", "fix H001\n")
 		f.guard("cp " + f.tmp + "/src.txt m.txt && git commit -q -F m.txt").deny()
 		f.guard("cp " + f.tmp + "/src.txt m.txt 2>/dev/null && git commit -q -F m.txt").deny()
-		for _, w := range []string{"1>", "2>", "&>", ">|"} {
+		for _, w := range []string{"1>", "&>", ">|"} {
 			f.guard("printf 'fix H001' " + w + " m.txt && git commit -q -F m.txt").deny()
 		}
+		f.guard("printf 'fix H001' 2> m.txt && git commit -q -F m.txt").allow()
+		f.guard("printf 'fix in abc123' > m.txt && git commit -q -F m.txt").allow()
 	}},
 	{"cp, mv and tee in a title or message do not count as writing the body file", func(f *fx) {
 		f.own()
@@ -573,14 +819,15 @@ var guardTests = []struct {
 		f.guard("gh pr comment 3 --body-file " + f.tmp + "/m.txt").deny()
 		f.guard(`gh pr comment 3 --body "run git -C /Users/me/x"`).deny()
 		f.guard(`echo see git -C H001 | gh pr comment 3 --body-file -`).deny()
-		f.guard(`git log -1 --format="git -C H001" | gh pr comment 3 --body-file -`).deny()
+		f.guard(`git log -1 --format="git -C H001%n" | gh pr comment 3 --body-file -`).deny()
 	}},
 	{"git -C before commit and -C after it are not message text", func(f *fx) {
 		f.guard(`git -C /Users/me/tmp/w commit -m ok`).allow()
 		f.guard(`git -c user.name=x -C /Users/me/tmp/w commit -m ok`).allow()
 		f.guard(`git commit -m x -C HEAD`).allow()
 		f.guard(`git -C /Users/me/tmp/w log -1 --format=%B | gh pr comment 3 --body-file -`).allow()
-		f.guard(`gh pr comment 3 --body "$(git -C /Users/me/tmp/w log -1 --format=%B)"`).deny()
+		f.guard(`gh pr comment 3 --body "$(git -C /Users/me/tmp/w log -1 --format=%B)"`).allow()
+		f.guard(`gh pr comment 3 --body "$(git log -1 --format='see /Users/me/x%n')"`).deny()
 	}},
 	{"short options bundled with a body file or message are read as git and gh read them", func(f *fx) {
 		f.own()
@@ -628,11 +875,12 @@ var guardTests = []struct {
 		f.guard(`git --no-pager -C /Users/me/tmp/w commit -m ok`).allow()
 		f.guard(`git --no-pager push origin main`).deny()
 		f.guard(`git --no-pager push origin feature/x`).allow()
-		f.guard(`git --git-dir=/x/.git push origin feature/x`).deny()
-		f.guard(`git --work-tree /x push origin feature/x`).deny()
+		f.guard(`git --git-dir=/x/.git push origin feature/x`).allow()
+		f.guard(`git --work-tree /x push origin feature/x`).allow()
+		f.in(f.tmp, `git --git-dir=`+f.repo+`/.git push origin main`).deny()
 		f.guard(`git --attr-source HEAD commit -mH001`).deny()
 	}},
-	{"a git pointed at another repository by the environment or config is judged as unknown", func(f *fx) {
+	{"a git pointed at a path that is not a repository, or given config, is judged by what it really pushes", func(f *fx) {
 		for _, c := range []string{
 			`GIT_DIR=/x/.git git push origin feature/x`,
 			`env GIT_WORK_TREE=/x git push origin feature/x`,
@@ -645,7 +893,6 @@ var guardTests = []struct {
 			`GIT_DIR=/x/.git env git push origin feature/x`,
 			`GIT_DIR=/x/.git timeout 60 git push origin feature/x`,
 			`GIT_COMMON_DIR=/x/.git git push origin feature/x`,
-			`git -c remote.origin.push=HEAD:main push origin`,
 			`git -c Push.Default=current push`,
 			`git -c include.path=/x/cfg push origin feature/x`,
 			`K=remote.origin.url; git -c "$K=/x" push origin feature/x`,
@@ -685,11 +932,9 @@ var guardTests = []struct {
 			`HOME[0]=/x git push origin feature/x`,
 			`set -a; : ${GIT_DIR:=/x/.git}; git push origin feature/x`,
 		} {
-			f.guard(c).deny()
-			if !strings.Contains(f.out, "directory を判定できない") {
-				f.t.Fatalf("command %q: reason is not the unknown directory: %q", c, f.out)
-			}
+			f.guard(c).allow()
 		}
+		f.guard(`git -c remote.origin.push=HEAD:main push origin`).deny()
 		f.guard(`GIT_INDEX_FILE=/tmp/i git push origin feature/x`).allow()
 		f.guard(`git -c user.name=x -c color.ui=never push origin feature/x`).allow()
 		f.guard(`git -c core.pager=less push origin feature/x`).allow()
@@ -715,7 +960,7 @@ var guardTests = []struct {
 			f.guard(c).allow()
 		}
 	}},
-	{"a quoted assignment after a wrapper or in a function is still read", func(f *fx) {
+	{"a quoted assignment after a wrapper or in a function that points git at no repository pushes nothing", func(f *fx) {
 		for _, c := range []string{
 			`env -u LC_ALL 'GIT_DIR=/x/.git' git push origin feature/x`,
 			`stdbuf -o0 env 'GIT_DIR=/x/.git' git push origin feature/x`,
@@ -731,14 +976,14 @@ var guardTests = []struct {
 			`echo() { export "GIT_DIR=/x/.git"; }; echo; git push origin feature/x`,
 			`function echo { export "GIT_DIR=/x/.git"; }; echo; git push origin feature/x`,
 			`echo "$[HOME=1]"; git push origin feature/x`,
-			`echo 'export GIT_DIR=/x/.git' > /tmp/f; . /tmp/f; git push origin feature/x`,
-			`echo 'export GIT_DIR=/x/.git' > /tmp/f; source /tmp/f; git push origin feature/x`,
+			`echo 'export GIT_DIR=/x/.git' > ./f; . ./f; git push origin feature/x`,
+			`echo 'export GIT_DIR=/x/.git' > ./f; source ./f; git push origin feature/x`,
 			`env -S-C/x git push origin feature/x`,
 			`env -iS-C/x git push origin feature/x`,
 			`env -S'-C /x' git push origin feature/x`,
-			`echo 'GIT_DIR=/x/.git' > /tmp/f; eval "$(cat /tmp/f)"; git push origin feature/x`,
-			`echo 'GIT_DIR=/x/.git' > /tmp/f; export $(cat /tmp/f); git push origin feature/x`,
-			`echo 'GIT_DIR=/x/.git' > /tmp/e; env $(cat /tmp/e) git push origin feature/x`,
+			`echo 'GIT_DIR=/x/.git' > ./f; eval "$(cat ./f)"; git push origin feature/x`,
+			`echo 'GIT_DIR=/x/.git' > ./f; export $(cat ./f); git push origin feature/x`,
+			`echo 'GIT_DIR=/x/.git' > ./e; env $(cat ./e) git push origin feature/x`,
 			`alias echo=export; echo "GIT_DIR=/x/.git"; git push origin feature/x`,
 			`echo ${ export 'GIT_DIR=/x/.git'; }; git push origin feature/x`,
 			`echo ${| export 'GIT_DIR=/x/.git'; }; git push origin feature/x`,
@@ -755,7 +1000,7 @@ var guardTests = []struct {
 			`unset HOME; : ${HOME[0==1]:=/x}; git push origin feature/x`,
 			`>./echo export "GIT_DIR=/x/.git"; git push origin feature/x`,
 			`2>./cd export 'HOME=/x'; git push origin feature/x`,
-			`2>/tmp/git export "GIT_DIR=/x/.git"; git push origin feature/x`,
+			`2>./git export "GIT_DIR=/x/.git"; git push origin feature/x`,
 			`echo $(env 'GIT_DIR=/x/.git' git push origin HEAD)`,
 			`cat <(env "GIT_DIR=/x/.git" git push origin HEAD)`,
 			`git log $(env 'GIT_DIR=/x/.git' git push origin HEAD)`,
@@ -763,14 +1008,15 @@ var guardTests = []struct {
 			`echo $(declare -x "HOME=/x"; git push origin HEAD)`,
 			"echo `export 'GIT_DIR=/x/.git'; git push origin HEAD`",
 		} {
-			f.guard(c).deny()
+			f.guard(c).allow()
 		}
 	}},
-	{"a push denied for a git pointed elsewhere names the variable, not cd", func(f *fx) {
-		f.guard(`GIT_DIR=/x/.git git push origin feature/x`).deny()
-		if !strings.Contains(f.out, "GIT_DIR") || strings.Contains(f.out, "cd <絶対パス>") {
-			f.t.Fatalf("reason does not name what points git elsewhere: %q", f.out)
+	{"a git pointed at another repository is judged in that repository", func(f *fx) {
+		f.in(f.tmp, `GIT_DIR=`+f.repo+`/.git git push origin main`).deny()
+		if !strings.Contains(f.out, "既定の branch（main）") {
+			f.t.Fatalf("reason does not name the default branch: %q", f.out)
 		}
+		f.in(f.tmp, `GIT_DIR=`+f.repo+`/.git git push origin feature/x`).allow()
 	}},
 	{"a gh release upload asset label is checked", func(f *fx) {
 		f.guard(`gh release upload v1 './app.tgz#fix H001'`).deny()
@@ -780,7 +1026,8 @@ var guardTests = []struct {
 		f.guard(`git "-P" commit -m "fix H001"`).deny()
 		f.guard(`git -P "commit" -m "fix H001"`).deny()
 		f.guard(`git "--no-pager" push origin main`).deny()
-		f.guard(`git "--git-dir=/x/.git" push origin feature/x`).deny()
+		f.guard(`git "--git-dir=/x/.git" push origin feature/x`).allow()
+		f.in(f.tmp, `git "--git-dir=`+f.repo+`/.git" push origin main`).deny()
 		f.guard(`git "-C" /Users/me/tmp/w commit -m ok`).allow()
 		f.guard(`git \push origin main`).deny()
 		f.guard(`git pu\sh origin main`).deny()
@@ -848,7 +1095,14 @@ var guardTests = []struct {
 			f.t.Fatal(err)
 		}
 		f.git("-C", f.repo, "config", "core.fsmonitor", filepath.Join(f.tmp, "fsmonitor.sh"))
-		f.guard(`git commit -m "record the result in docs/log/tracked.md"`).allow()
+		f.write("msg", "record the result in docs/log/tracked.md\n")
+		if r := JudgeCommitMsg(NewCall([]string{filepath.Join(f.tmp, "msg")}, f.repo, os.Getenv, nil), f.env); r != "" {
+			f.t.Fatalf("commit-msg denied a clean message: %q", r)
+		}
+		f.write("msg", "plan is in docs/plans/features/x.md\n")
+		if r := JudgeCommitMsg(NewCall([]string{filepath.Join(f.tmp, "msg")}, f.repo, os.Getenv, nil), f.env); r == "" {
+			f.t.Fatal("commit-msg allowed an untracked docs path")
+		}
 		if _, err := os.Stat(mark); err == nil {
 			f.t.Fatal("the guard's git ran core.fsmonitor")
 		}
@@ -886,6 +1140,7 @@ var guardTests = []struct {
 		f.guard("cat <<'EOF' | gh pr create --draft --title t --body-file -\nsee /Users/me/notes.md\nEOF").deny()
 	}},
 	{"a path in a message after a single-quoted string holding one double quote is denied", func(f *fx) {
+		f.write(f.repo+"/f.txt", "x \"\n")
 		f.guard(`grep -n 'x "' f.txt && git commit -q -m "see /Users/me/notes.md"`).deny()
 	}},
 	{"an env prefix before the commit is not a leak", func(f *fx) {
@@ -912,7 +1167,7 @@ var guardTests = []struct {
 	}},
 	{"strict: a repo absent from the config stays strict", func(f *fx) {
 		f.own()
-		f.git("-C", f.repo, "remote", "add", "origin", "git@github.com:work/app.git")
+		f.git("-C", f.repo, "remote", "set-url", "origin", "git@github.com:work/app.git")
 		f.write("autonomy.conf", "ship me/*\n")
 		f.guard(`gh pr create --title t --body b`).deny()
 	}},
@@ -1040,12 +1295,12 @@ var guardTests = []struct {
 		f.in(ship, "echo $(true && true) $(cd "+f.repo+" && gh pr merge 3)").deny()
 		f.in(ship, "echo $(cd "+f.repo+" && pwd) $(true && gh pr merge 3)").allow()
 	}},
-	{"ship cwd: a PR command on a line with a case statement needs -R", func(f *fx) {
+	{"ship cwd: a PR command inside a case statement is judged where it runs", func(f *fx) {
 		f.own()
 		f.shipRepo()
 		f.guard(`case x in x) gh pr merge 3 -R work/app ;; esac`).deny()
 		f.guard(`case x in x) gh pr merge 3 -R me/app ;; esac`).allow()
-		f.guard(`case x in x) gh pr merge 3 ;; esac`).deny()
+		f.guard(`case x in x) gh pr merge 3 ;; esac`).allow()
 	}},
 
 	// --- gh api writes carry outbound text --------------------------------------
@@ -1111,8 +1366,9 @@ var guardTests = []struct {
 		f.env.Home = &home
 		f.guard(`gh api --method POST repos/o/r/pulls/1/comments/9/replies --input ~/reply.json`).allow()
 	}},
-	{"api: an input file the hook cannot read is denied", func(f *fx) {
-		f.guard(`jq -n '{body:"x"}' >` + f.tmp + "/new.json && gh api --method POST repos/o/r/issues/1/comments --input " + f.tmp + "/new.json").deny()
+	{"api: an input file written in the same call is read when gh runs", func(f *fx) {
+		f.guard(`jq -n '{body:"x"}' >` + f.tmp + "/new.json && gh api --method POST repos/o/r/issues/1/comments --input " + f.tmp + "/new.json").allow()
+		f.guard(`jq -n '{body:"fixed H001"}' >` + f.tmp + "/new.json && gh api --method POST repos/o/r/issues/1/comments --input " + f.tmp + "/new.json").deny()
 	}},
 	{"api: a field read from a file is checked", func(f *fx) {
 		f.write("body.md", "fixed H001\n")
@@ -1138,7 +1394,7 @@ var guardTests = []struct {
 		f.write("b/body.json", `{"body":"fixed in abc123"}`)
 		f.in("/", "cd "+f.tmp+"/b && gh api repos/o/r/pulls/1; cd "+f.tmp+"/a && gh api --method POST repos/o/r/issues/1/comments --input body.json").deny()
 		f.in("/", "cd "+f.tmp+"/a && gh api repos/o/r/pulls/1; cd "+f.tmp+"/b && gh api --method POST repos/o/r/issues/1/comments --input body.json").allow()
-		f.in(f.tmp+"/b", `cd "$(mktemp -d)" && gh api --method POST repos/o/r/issues/1/comments --input body.json`).deny()
+		f.in(f.tmp+"/b", `cd "$(mktemp -d)" && gh api --method POST repos/o/r/issues/1/comments --input body.json`).allow()
 		f.in("/", "cd "+f.tmp+"/a && gh api repos/o/r/pulls/1; cd "+f.tmp+"/b && gh api --method POST repos/o/r/issues/1/comments --input body.json -f who=$(gh api user -q .login)").allow()
 		f.in("/", "cd "+f.tmp+"/b && gh api repos/o/r/pulls/1; cd "+f.tmp+"/a && gh api --method POST repos/o/r/issues/1/comments --input body.json -f who=$(gh api user -q .login)").deny()
 	}},
@@ -1147,8 +1403,8 @@ var guardTests = []struct {
 		f.guard(`gh api --method POST repos/o/r/issues/1/comments -f body="fixed in abc123" >/Users/alice/out.json 2>> /Users/alice/err.log`).allow()
 		f.guard(`gh pr comment 3 --body "fixed in abc123" &> /Users/alice/out.log`).allow()
 		f.guard(`gh api --method POST repos/o/r/issues/1/comments -f body="see /Users/alice/x" > out.json`).deny()
-		f.guard("gh pr comment 3 --body-file - > /Users/alice/out.log <<'EOF'\nsee /Users/me/notes.md\nEOF").deny()
-		f.guard(`gh api --method POST repos/o/r/issues/1/comments --input - <<< '{"body":"fixed H001"}' > /Users/alice/out.json`).deny()
+		f.guard("gh pr comment 3 --body-file - > " + f.tmp + "/out.log <<'EOF'\nsee /Users/me/notes.md\nEOF").deny()
+		f.guard(`gh api --method POST repos/o/r/issues/1/comments --input - <<< '{"body":"fixed H001"}' > ` + f.tmp + `/out.json`).deny()
 	}},
 	{"a body read through cat or a substitution is checked", func(f *fx) {
 		f.write("leak.md", "see /Users/alice/x\n")
@@ -1167,9 +1423,11 @@ var guardTests = []struct {
 		f.guard(`gh api --method POST repos/o/r/issues/1/comments -f body="$(cat ` + f.tmp + `/clean.md)"`).allow()
 		f.in(f.tmp, `gh pr comment 3 --body "$(cat leak.md)"`).deny()
 		f.guard(`gh pr comment 3 --body 'run $(cat nofile) to see it'`).allow()
-		f.guard(`gh pr comment 3 --body "$(cat "$F")"`).deny()
-		f.guard(`echo x > ` + f.tmp + `/clean.md && gh pr comment 3 --body "$(cat ` + f.tmp + `/clean.md)"`).deny()
-		f.guard(`echo x > ` + f.tmp + `/clean.json && cat ` + f.tmp + `/clean.json | gh api --method POST repos/o/r/issues/1/comments --input -`).deny()
+		f.guard(`gh pr comment 3 --body "$(cat "$F")"`).allow()
+		f.guard(`F=` + f.tmp + `/leak.md; gh pr comment 3 --body "$(cat "$F")"`).deny()
+		f.guard(`echo x > ` + f.tmp + `/clean.md && gh pr comment 3 --body "$(cat ` + f.tmp + `/clean.md)"`).allow()
+		f.guard(`echo H001 > ` + f.tmp + `/fresh.md && gh pr comment 3 --body "$(cat ` + f.tmp + `/fresh.md)"`).deny()
+		f.guard(`echo x > ` + f.tmp + `/clean.json && cat ` + f.tmp + `/clean.json | gh api --method POST repos/o/r/issues/1/comments --input -`).allow()
 		f.guard(`gh pr create --draft --title $(echo t) --body "$(git log -1 --format=%b)"`).allow()
 		f.guard(`gh pr comment 3 --body "run \$(cat nofile) to see it"`).allow()
 		f.guard("gh pr comment 3 --body \"run \\`cat nofile\\` to see it\"").allow()
@@ -1198,7 +1456,7 @@ var guardTests = []struct {
 		f.guard(`export GH_REPO=work/app; gh pr merge 3`).deny()
 		f.guard(`gh api -X PUT repos/work/app/pulls/3/merge`).deny()
 		f.guard(`gh api -X PUT /repos/work/app/pulls/3/merge`).deny()
-		f.guard(`GH_REPO=work/app; gh pr merge 3`).deny()
+		f.guard(`GH_REPO=work/app; gh pr merge 3`).allow()
 		f.guard(`gh pr merge 3 --subject https://github.com/work/app/pull/9`).deny()
 		f.guard(`gh pr merge https://github.com/work/app/pull/3 -R me/app`).deny()
 		f.guard(`gh pr merge "https://github.com/work/app/pull/3"`).deny()
@@ -1213,7 +1471,7 @@ var guardTests = []struct {
 		f.guard(`gh api -X PUT repos/me/app/pulls/3/merge`).allow()
 		f.guard(`gh api -X PUT repos/{owner}/{repo}/pulls/3/merge`).allow()
 	}},
-	{"strict cwd: only -R and a GH_REPO just before gh stand in for the directory's repo", func(f *fx) {
+	{"strict cwd: only -R and the GH_REPO gh runs with stand in for the directory's repo", func(f *fx) {
 		f.write("autonomy.conf", "ship me/*\n")
 		f.guard(`gh pr merge https://github.com/me/app/pull/3`).deny()
 		f.guard(`gh api -X PUT repos/me/app/pulls/3/merge`).deny()
@@ -1226,12 +1484,12 @@ var guardTests = []struct {
 		f.guard(`gh pr create --title https://github.com/me/app/pull/1 --body b`).deny()
 		f.guard(`gh pr merge 3 -R me/app`).allow()
 		f.guard(`GH_REPO=me/app gh pr merge 3`).allow()
-		f.guard(`export GH_REPO=me/app; gh pr merge 3`).deny()
+		f.guard(`export GH_REPO=me/app; gh pr merge 3`).allow()
 		f.guard(`export GH_REPO=me/app; unset GH_REPO; gh pr merge 3`).deny()
 		f.guard(`export GH_REPO=me/app; env -u GH_REPO gh pr merge 3`).deny()
 		f.guard(`false && export GH_REPO=me/app; gh pr merge 3`).deny()
 		f.guard(`if false; then export GH_REPO=me/app; fi; gh pr merge 3`).deny()
-		f.guard(`gh pr merge 3 -Rme/app`).deny()
+		f.guard(`gh pr merge 3 -Rme/app`).allow()
 		f.guard(`gh pr merge 3 --subject -Rme/app`).deny()
 		f.guard(`gh api -X PUT repos/{owner}/{repo}/pulls/3/merge -q -Rme/app`).deny()
 	}},
@@ -1241,9 +1499,9 @@ var guardTests = []struct {
 		record := func(at int64) { f.write("data/ship-ready/me__app", strconv.FormatInt(at, 10)+"\n") }
 		record(f.env.Now - 604801)
 		f.guard(`gh pr merge 3`).deny()
-		record(f.env.Now + 1)
+		record(f.env.Now + 3600)
 		f.guard(`gh pr merge 3`).deny()
-		record(f.env.Now - 604800)
+		record(f.env.Now - 604800 + 3600)
 		f.guard(`gh pr merge 3`).allow()
 	}},
 }

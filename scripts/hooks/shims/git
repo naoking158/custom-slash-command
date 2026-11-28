@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# git shim — put first on PATH by session-start-guard.sh (Claude Code) and by
+# install.sh (Antigravity). bin/my-toolkit judges the call (the push options
+# that force, delete or skip the hooks, read after aliases) and runs the real
+# git, the next one on PATH, with core.hooksPath set to the guard's hooks
+# directory after the call's own -c options, so that the guard's pre-push and
+# commit-msg run. Without a binary for this machine nothing can be judged: a
+# push or a commit is stopped and the rest runs. See
+# scripts/hooks/outbound-guard.sh.
+set -u
+src="$(readlink -f "$0" 2>/dev/null)" || src="$0"
+here="${src%/*}"
+case "${OSTYPE:-}" in darwin*) os=darwin ;; linux*) os=linux ;; *) os=unknown ;; esac
+case "${HOSTTYPE:-}" in arm64 | aarch64) arch=arm64 ;; x86_64 | amd64) arch=amd64 ;; *) arch=unknown ;; esac
+bin="$here/../../../bin/my-toolkit-$os-$arch"
+[ -x "$bin" ] && exec "$bin" git-shim "$0" "$@"
+for a in "$@"; do
+  case "$a" in push | commit)
+    echo "outbound-guard: bin/my-toolkit-$os-$arch がなく、git の $a を検査できない。このマシン向けのバイナリを入れてからやり直す" >&2
+    exit 1 ;;
+  esac
+done
+real=""
+IFS=: read -ra dirs <<<"$PATH"
+for d in "${dirs[@]}"; do
+  [ -n "$d" ] && [ -x "$d/git" ] && [ ! -d "$d/git" ] || continue
+  [ "$(readlink -f "$d/git" 2>/dev/null)" = "$src" ] && continue
+  real="$d/git"
+  break
+done
+[ -n "$real" ] || { echo "outbound-guard: git が shim の後の PATH にない" >&2; exit 127; }
+exec "$real" "$@"

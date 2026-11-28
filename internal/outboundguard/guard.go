@@ -1,11 +1,15 @@
-// Package outboundguard is the PreToolUse hook that keeps what leaves the
-// machine reviewable. scripts/hooks/outbound-guard.sh documents the rules and
-// starts it.
+// Package outboundguard keeps what leaves the machine reviewable. It judges
+// git and gh where they run, with the arguments, environment and directory
+// they really get: the gh and git shims (JudgeGh, JudgeGit) and git's
+// pre-push and commit-msg hooks (JudgePrePush, JudgeCommitMsg). Run is the
+// PreToolUse hook in front of them. scripts/hooks/outbound-guard.sh
+// documents the rules.
 package outboundguard
 
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -53,7 +57,7 @@ type decided struct{ d decision }
 
 func decide(kind, reason string) { panic(decided{decision{kind, reason}}) }
 
-// Run judges one hook payload and returns what the hook prints: a
+// Run judges one PreToolUse payload and returns what the hook prints: a
 // permissionDecision JSON line, or nothing to allow. Any other panic is
 // passed on, so that the process fails and the launcher denies instead.
 func Run(payload []byte, env Env) (out string) {
@@ -107,11 +111,7 @@ func jsonString(s string) string {
 	return b.String()
 }
 
-type guard struct {
-	env        Env
-	cmd        string
-	pendingAsk string
-}
+type guard struct{ env Env }
 
 // jqRaw renders a JSON value as `jq -r` prints it, with NULs and trailing
 // newlines dropped as a shell command substitution does.
@@ -148,7 +148,18 @@ func jqString(v any) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-var notionWrite = regexp.MustCompile(`^mcp__.*notion-(create-pages|update-page|create-comment|update-comment)$`)
+var (
+	notionWrite = regexp.MustCompile(`^mcp__.*notion-(create-pages|update-page|create-comment|update-comment)$`)
+	sessionID   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	// A git push or a gh pr / api / issue / release / gist / label call; reads
+	// included, as the line cannot tell them apart.
+	outboundCmd = []*regexp.Regexp{
+		regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]\\](.*[^[:alnum:]_-])?)push([^[:alnum:]_-]|$)`),
+		regexp.MustCompile(`(^|[^[:alnum:]_.-])gh[[:space:]\\]+(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`),
+	}
+	// git push --tags, with the abbreviations git takes.
+	tagPush = regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]].*)?[[:space:]]push([[:space:]].*)?[[:space:]]['"]?--(tags?|ta)(['"[:space:]]|$)`)
+)
 
 func (g *guard) run(payload []byte) {
 	var p map[string]any
@@ -158,7 +169,6 @@ func (g *guard) run(payload []byte) {
 		return
 	}
 	tool := jqRaw(p["tool_name"])
-	cwd := jqRaw(p["cwd"])
 	input, _ := p["tool_input"].(map[string]any)
 	if tool != "Bash" {
 		if notionWrite.MatchString(tool) {
@@ -172,91 +182,55 @@ func (g *guard) run(payload []byte) {
 	if input == nil {
 		return
 	}
-	g.cmd = jqRaw(input["command"])
-	if g.cmd == "" {
+	cmd := jqRaw(input["command"])
+	if cmd == "" {
 		return
 	}
-	commands := parseCommands(g.cmd, cwd, g.env.Home)
-	g.labelCheck()
-	textDir := ""
-	var apiDirs []string
-	for _, c := range commands {
-		switch c.Kind {
-		case "pr":
-			if strings.HasPrefix(c.Rest, "gh api") {
-				apiDirs = append(apiDirs, c.Dir)
-			}
-			g.judgePR(c.Dir, c.Rest, c.Args, c.Repos, c.Also)
-		case "push":
-			g.judgePush(c.Dir, c.Rest)
-		case "text":
-			switch c.Dir {
-			case "?case":
-				if c.Rest == "gh" {
-					decide("deny", "case 文と同じ行では gh を実行する directory を判定できない。別のコマンドに分ける")
-				}
-			case "?", gitElsewhereDir:
-				if c.Rest == "gh" {
-					decide("deny", "gh を実行する directory を判定できない。cd <絶対パス> で始める")
-				}
-			default:
-				if textDir == "" {
-					textDir = c.Dir
-				}
+	if !g.active(p) {
+		for _, re := range outboundCmd {
+			if anyLine(cmd, re) {
+				decide("deny", "このセッションでは git と gh の検査（shim と git hook）が有効になっていない。セッションを開き直す（SessionStart hook が有効にする）")
 			}
 		}
+		return
 	}
-	g.textCheck(textDir)
-	g.apiCheck(apiDirs)
-	if g.pendingAsk != "" {
-		decide("ask", g.pendingAsk)
+	if anyLine(cmd, tagPush) {
+		decide("ask", "tag の push は deploy を起こしうる")
 	}
 }
 
-var (
-	labelAdd  = regexp.MustCompile(`(?i)(^|[^[:alnum:]_.-])gh[[:space:]]+(pr|issue)[[:space:]]+(create|new|edit)[[:space:]].*(--add-label|--label|-l)[[:space:]=]+[^[:space:]]*(human-approved|[$` + "`" + `])`)
-	labelEdit = regexp.MustCompile(`(?i)(^|[^[:alnum:]_.-])gh[[:space:]]+label[[:space:]]+edit[[:space:]].*human-approved`)
-)
-
-// labelCheck denies adding the approval label `human-approved`, read with
-// quotes and backslashes dropped so that human-"approved" is seen.
-func (g *guard) labelCheck() {
-	flat := strings.Map(func(r rune) rune {
-		switch r {
-		case '\n':
-			return ' '
-		case '"', '\\', '\'':
-			return -1
-		}
-		return r
-	}, g.cmd)
-	if anyLine(flat, labelAdd) || anyLine(flat, labelEdit) || labelOption(g.cmd) {
-		decide("deny", "label human-approved は人の承認を表す。agent は付けず、人が GitHub の画面で付ける（label は変数を使わず直接書く）")
+// active reports whether the shims and hooks are on for the call: the
+// SessionStart hook recorded its session and the environment file it wrote
+// still sources guard-env.sh, or the Antigravity adapter found the shims in
+// place (guard_active).
+func (g *guard) active(p map[string]any) bool {
+	if b, ok := p["guard_active"].(bool); ok && b {
+		return true
 	}
+	id := jqRaw(p["session_id"])
+	if !sessionID.MatchString(id) {
+		return false
+	}
+	rec, err := os.ReadFile(filepath.Join(g.env.ToolkitData, "guard-sessions", id))
+	if err != nil {
+		return false
+	}
+	envFile := strings.TrimRight(string(rec), "\n")
+	data, err := os.ReadFile(envFile)
+	return err == nil && strings.Contains(string(data), "/guard-env.sh")
 }
 
-// labelOption reports whether a gh pr / issue create or edit on the line adds
-// human-approved, or a label it does not show, through -l / --label /
-// --add-label as gh reads them (-dl human-approved, -lhuman-approved).
-func labelOption(cmd string) bool {
-	s, h := holdLine(cmd)
-	for _, seg := range splitOn(s, listSep(true, "<>|")) {
-		for from := 0; ; {
-			start, end, ok := findGh(seg, from, ghLabelCmds)
-			if !ok {
-				break
-			}
-			from = end
-			gr, _ := ghGrammarOf(seg[start:end])
-			for _, o := range gr.options(lineWords(seg, end, h)) {
-				if o.hasValue && o.is("l", "label", "add-label") &&
-					(strings.Contains(strings.ToLower(o.value), "human-approved") || strings.ContainsAny(o.value, "$`")) {
-					return true
-				}
-			}
-		}
+// RecordSession marks the session id as one whose Bash commands source
+// envFile, which sets the shims and hooks.
+func RecordSession(env Env, id, envFile string) error {
+	if !sessionID.MatchString(id) || envFile == "" {
+		return os.ErrInvalid
 	}
-	return false
+	dir := filepath.Join(env.ToolkitData, "guard-sessions")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, id), []byte(envFile+"\n"), 0o644)
 }
 
 // anyLine reports whether re matches one of the lines of s, as grep does.
@@ -270,20 +244,16 @@ func anyLine(s string, re *regexp.Regexp) bool {
 }
 
 var (
-	apiMerge = regexp.MustCompile(`(?i)mergePullRequest|enablePullRequestAutoMerge|pulls/[0-9]+/merge`)
+	apiMerge = regexp.MustCompile(`(?i)mergePullRequest|enablePullRequestAutoMerge|enqueuePullRequest|mergeBranch|pulls/[0-9]+/merge|/merges([/?[:space:]]|$)`)
 	apiReady = regexp.MustCompile(`(?i)markPullRequestReadyForReview|"?draft"?[[:space:]]*[:=][[:space:]]*false`)
 )
 
 // draftReason returns why a gh pr create may not open a draft, or "": it
 // needs a -d / --draft and none that pflag reads as false (-d=false,
 // --draft=0).
-func draftReason(args []string) string {
-	var words []word
-	for _, t := range args[min(3, len(args)):] {
-		words = append(words, word{text: t})
-	}
+func draftReason(opts []option) string {
 	draft := false
-	for _, o := range ghGrammars["pr create"].options(words) {
+	for _, o := range opts {
 		if !o.is("d", "draft") {
 			continue
 		}
@@ -298,68 +268,15 @@ func draftReason(args []string) string {
 	return "PR は draft で作る。gh pr create に --draft を付ける"
 }
 
-func isCmd(gh, name string) bool { return gh == name || strings.HasPrefix(gh, name+" ") }
-
-// judgePR denies what a strict repository does not allow. The repositories
-// judged are those gh is told to use, or dir's when it is told none, and
-// every other one it may act on: all of them must be ship.
-func (g *guard) judgePR(dir, gh string, args, repos, also []string) {
-	reason, cut := "", false
-	hint := "-R <owner/name> を付けるか cd <絶対パス> で始める"
-	if strings.HasSuffix(gh, " ?") {
-		cut, gh = true, strings.TrimSuffix(gh, " ?")
-	}
-	switch {
-	case isCmd(gh, "gh pr merge"):
-		reason = "このリポジトリでは PR をマージしない。draft のまま本人に渡す"
-	case isCmd(gh, "gh pr ready"):
-		reason = "PR を ready にしない。ready への変更は本人がセルフレビュー後に行う"
-	case isCmd(gh, "gh pr create"), isCmd(gh, "gh pr new"):
-		reason = draftReason(args)
-	case isCmd(gh, "gh api"):
-		hint = "cd <絶対パス> で始める"
-		if anyLine(g.cmd, apiMerge) {
-			reason = "API 経由でも PR をマージしない"
-		} else if anyLine(g.cmd, apiReady) {
-			reason = "API 経由でも PR を ready にしない"
-		}
-	}
-	if reason == "" {
-		return
-	}
-	if cut {
-		decide("deny", "gh の引数を判定できない。command substitution を使わず値を直接書く")
-	}
-	targets := repos
-	if len(targets) == 0 {
-		switch dir {
-		case "?case":
-			decide("deny", "case 文と同じ行では gh を実行するリポジトリを判定できない。-R <owner/name> を付けるか別のコマンドに分ける")
-		case "?":
-			decide("deny", "gh を実行するリポジトリを判定できない。"+hint)
-		}
-		targets = []string{repoSlug(dir)}
-	}
-	targets = append(targets, also...)
-	for _, repo := range targets {
-		if g.autonomyMode(repo) != "strict" {
-			continue
-		}
-		if g.shipConfigured(repo) {
-			if len(repos) > 0 || repo != targets[0] {
-				dir = "<" + repo + " の checkout>"
-			}
-			reason += "（ship の設定はあるが、default branch の保護を確かめた記録がない。" + g.env.LibDir + "/autonomy.sh \"" + dir + "\" を実行する）"
-		}
-		decide("deny", reason)
-	}
-}
+// GitPath is the git the guard runs to read repositories: the real one, not
+// the shim in front of it.
+var GitPath = "git"
 
 // git runs git in dir with core.fsmonitor turned off: that setting of the
 // repository makes ls-files, which the guard runs, start a program of the
 // repository's choosing.
 func git(dir string, args ...string) (string, bool) {
-	cmd := exec.Command("git", append([]string{"-C", dir, "-c", "core.fsmonitor=false"}, args...)...)
+	cmd := exec.Command(GitPath, append([]string{"-C", dir, "-c", "core.fsmonitor=false"}, args...)...)
 	out, err := cmd.Output()
 	return strings.TrimRight(string(out), "\n"), err == nil
 }
@@ -444,100 +361,6 @@ func (g *guard) autonomyMode(slug string) string {
 	return "strict"
 }
 
-// pushRefused reports whether a git push long option, possibly abbreviated as
-// git allows, forces, deletes or pushes more than one branch.
-func pushRefused(name string) bool {
-	for _, o := range []string{"force", "force-with-lease", "force-if-includes", "mirror", "all", "branches", "delete", "prune"} {
-		if strings.HasPrefix(o, name) {
-			return true
-		}
-	}
-	return false
-}
-
-// judgePush denies force pushes and pushes to the default branch.
-func (g *guard) judgePush(dir, args string) {
-	unknownDir := "git push を実行する directory を判定できない。cd <絶対パス> で始めるか git -C <絶対パス> push と書く"
-	var positional, dests []string
-	tags := false
-	toks := fieldsIFS(args)
-	words := make([]word, len(toks))
-	for i, t := range toks {
-		if t == "?" {
-			decide("deny", "git push の引数を判定できない。remote と branch を直接書く")
-		}
-		words[i] = word{text: t}
-	}
-	inOption := make([]bool, len(toks))
-	for _, o := range gitPushGrammar.options(words) {
-		for i := o.first; i <= o.last; i++ {
-			inOption[i] = true
-		}
-		tok := words[o.first].text
-		switch {
-		case !o.long && (o.name == "f" || o.name == "d"), o.long && o.name != "" && pushRefused(o.name):
-			decide("deny", "git push "+tok+" は使わない（取り消せない、または既定の branch に及ぶ）")
-		case o.long && o.name != "" && strings.HasPrefix("tags", o.name):
-			tags = true
-			g.pendingAsk = "tag の push は deploy を起こしうる"
-		}
-	}
-	afterDashes := false
-	for i, tok := range toks {
-		switch {
-		case inOption[i]:
-		case tok == "--" && !afterDashes:
-			afterDashes = true
-		case strings.HasPrefix(tok, "-") && !afterDashes:
-		case strings.HasPrefix(tok, "+"):
-			decide("deny", "+ 付きの refspec は force-push になる")
-		default:
-			positional = append(positional, tok)
-		}
-	}
-	switch dir {
-	case "?case":
-		decide("deny", "case 文と同じ行では git push を実行する directory を判定できない。別のコマンドに分けるか git -C <絶対パス> push と書く")
-	case "?":
-		decide("deny", unknownDir)
-	case gitElsewhereDir:
-		decide("deny", "git push を実行する directory を判定できない。同じ行で git に別の repository・work tree・設定を指している（GIT_DIR や HOME などへの代入や export・read・for、--git-dir、--work-tree、--namespace、-c や --config-env の鍵、env -C）。それを外すか、push を別の Bash 呼び出しに分ける")
-	}
-	protected := []string{"main", "master"}
-	if ref, _ := git(dir, "symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"); ref != "" {
-		protected = append(protected, fieldsIFS(ref[strings.LastIndexByte(ref, '/')+1:])...)
-	}
-	if len(positional) >= 2 {
-		for _, tok := range positional[1:] {
-			if strings.HasPrefix(tok, ":") {
-				decide("deny", "refspec "+tok+" は remote の branch を消す")
-			}
-			dst := tok[strings.LastIndexByte(tok, ':')+1:]
-			dst = strings.TrimPrefix(dst, "refs/heads/")
-			if dst == "HEAD" {
-				dst, _ = git(dir, "rev-parse", "--abbrev-ref", "HEAD")
-			}
-			dests = append(dests, dst)
-		}
-	} else if !tags {
-		cur, _ := git(dir, "rev-parse", "--abbrev-ref", "HEAD")
-		if cur == "" {
-			decide("deny", unknownDir)
-		}
-		if cur == "HEAD" {
-			decide("deny", "detached HEAD からは push しない")
-		}
-		dests = append(dests, cur)
-	}
-	for _, dst := range dests {
-		for _, p := range protected {
-			if dst == p {
-				decide("deny", "既定の branch（"+dst+"）へは push しない。作業 branch から PR を出す")
-			}
-		}
-	}
-}
-
 var (
 	reviewID  = regexp.MustCompile(`(^|[^A-Za-z0-9_])[CHML][0-9]{3}([^A-Za-z0-9_]|$)`)
 	localPath = regexp.MustCompile(`(/Users/|/home/[a-z]|~/|/private/tmp/|/tmp/claude)`)
@@ -548,8 +371,28 @@ var (
 	}()
 )
 
-// leakReason returns a reason when text cites local artifacts.
+// leakReason returns a reason when text cites local artifacts. A docs/ path
+// must be tracked in the index of repo; with repo "" or outside a
+// repository, docs/ paths are not checked.
 func (g *guard) leakReason(text, repo string) string {
+	var tracked func(string) bool
+	if repo != "" {
+		if _, ok := git(repo, "rev-parse", "--git-dir"); ok {
+			tracked = func(p string) bool {
+				if _, ok := git(repo, "ls-files", "--error-unmatch", "--", p); ok {
+					return true
+				}
+				_, ok := git(repo, "ls-files", "--error-unmatch", "--", strings.TrimSuffix(p, "/")+"/")
+				return ok
+			}
+		}
+	}
+	return g.leakReasonIn(text, tracked)
+}
+
+// leakReasonIn is leakReason with the test of a docs/ path given; nil skips
+// it.
+func (g *guard) leakReasonIn(text string, tracked func(string) bool) string {
 	switch {
 	case anyLine(text, reviewID):
 		return "review finding ID が含まれている。指摘の内容を変更の説明として書く"
@@ -558,10 +401,7 @@ func (g *guard) leakReason(text, repo string) string {
 	case anyLine(text, localPath):
 		return "ローカルの絶対パスが含まれている。読者が開けない場所を参照しない"
 	}
-	if repo == "" {
-		return ""
-	}
-	if _, ok := git(repo, "rev-parse", "--git-dir"); !ok {
+	if tracked == nil {
 		return ""
 	}
 	seen := map[string]bool{}
@@ -580,13 +420,9 @@ func (g *guard) leakReason(text, repo string) string {
 	}
 	sort.Strings(paths)
 	for _, p := range paths {
-		if _, ok := git(repo, "ls-files", "--error-unmatch", "--", p); ok {
-			continue
+		if !tracked(p) {
+			return "git で追跡していない " + p + " を参照している。ローカル文書は外に出さない"
 		}
-		if _, ok := git(repo, "ls-files", "--error-unmatch", "--", strings.TrimSuffix(p, "/")+"/"); ok {
-			continue
-		}
-		return "git で追跡していない " + p + " を参照している。ローカル文書は外に出さない"
 	}
 	return ""
 }
@@ -597,137 +433,15 @@ func readBody(f string) string {
 	return strings.TrimRight(strings.ReplaceAll(string(data), "\x00", ""), "\n")
 }
 
-// readable is `[ -f f ] && [ -r f ]`.
-func readable(f string) bool {
-	st, err := os.Stat(f)
-	if err != nil || !st.Mode().IsRegular() {
-		return false
-	}
-	fh, err := os.Open(f)
-	if err != nil {
-		return false
-	}
-	fh.Close()
-	return true
-}
-
-func (g *guard) tilde(f string) string {
-	if strings.HasPrefix(f, "~") {
-		home := ""
-		if g.env.Home != nil {
-			home = *g.env.Home
-		}
-		return home + f[1:]
-	}
-	return f
-}
-
 // shellOut is what $(...) keeps of a command's output: trailing newlines go.
 func shellOut(s string) string { return strings.TrimRight(s, "\n") }
 
-// grepLines splits the output of `printf '%s\n' "$s" | grep` into the lines
-// that start with one of the bytes in prefix (keep) or with none (!keep).
-func grepLines(s, prefix string, keep bool) []string {
-	var out []string
-	for _, l := range strings.Split(s, "\n") {
-		if (l != "" && strings.IndexByte(prefix, l[0]) >= 0) == keep {
-			out = append(out, l)
-		}
-	}
-	return out
-}
-
 func basename(f string) string { return f[strings.LastIndexByte(f, '/')+1:] }
-
-// textCheck applies the leak check to the text the outbound commands carry,
-// with the body files they name.
-func (g *guard) textCheck(textDir string) {
-	text := shellOut(outboundText(g.cmd))
-	if text == "" {
-		return
-	}
-	body := shellOut(strings.Join(grepLines(text, "\x02\x03", false), "\n"))
-	var names []string
-	for _, l := range grepLines(text, "\x03", true) {
-		names = append(names, basename(l[1:]))
-	}
-	written := map[string]bool{}
-	for _, n := range strings.Split(shellOut(strings.Join(names, "\n")), "\n") {
-		written[n] = true
-	}
-	for _, f := range grepLines(text, "\x02", true) {
-		f = f[1:]
-		if f == "" {
-			decide("deny", "本文を読むコマンドの引数を判定できない。ファイルのパスを直接書く")
-		}
-		if strings.HasPrefix(f, "/dev/fd/") || f == "/dev/null" {
-			continue
-		}
-		if written[basename(f)] {
-			decide("deny", "本文のファイル "+basename(f)+" を同じ呼び出しで書いている。ファイルを書くコマンドと送るコマンドを別の Bash 呼び出しに分ける")
-		}
-		f = g.tilde(f)
-		if !strings.HasPrefix(f, "/") {
-			f = textDir + "/" + f
-		}
-		if !readable(f) {
-			decide("deny", "本文のファイル "+basename(f)+" を読めない。ファイルを書くコマンドと送るコマンドを別の Bash 呼び出しに分け、パスを直接書く")
-		}
-		body += "\n" + readBody(f)
-	}
-	if r := g.leakReason(shellOut(body), textDir); r != "" {
-		decide("deny", r)
-	}
-}
 
 var (
 	labelAPI     = regexp.MustCompile(`(issues|pulls)/[0-9]+/labels|repos/[^[:space:]/]+/[^[:space:]/]+/labels|addLabelsToLabelable|labelIds|createLabel|updateLabel`)
 	jsonEscapeNL = regexp.MustCompile(`\\[nrt]`)
 )
-
-// apiCheck applies the leak and label checks to what `gh api` writes send.
-// dirs are the directories the parser followed for each `gh api` on the line;
-// a relative file is read from its own call's directory.
-func (g *guard) apiCheck(dirs []string) {
-	calls, written := apiCalls(g.cmd)
-	for i, c := range calls {
-		if !c.writes {
-			continue
-		}
-		dir := ""
-		if len(dirs) == len(calls) && !strings.HasPrefix(dirs[i], "?") {
-			dir = dirs[i]
-		}
-		text := shellOut(c.text)
-		for _, f := range c.files {
-			if f == "" {
-				decide("deny", "gh api が送る本文を読むコマンドの引数を判定できない。ファイルのパスを直接書く")
-			}
-			for _, w := range written {
-				if basename(w) == basename(f) {
-					decide("deny", "gh api が送るファイル "+basename(f)+" を同じ呼び出しで書いている。ファイルを書くコマンドと gh api を別の Bash 呼び出しに分ける")
-				}
-			}
-			f = g.tilde(f)
-			if !strings.HasPrefix(f, "/") {
-				if dir == "" {
-					decide("deny", "gh api が送るファイル "+basename(f)+" の directory を判定できない。cd <絶対パス> で始めるか、パスを絶対パスで書く")
-				}
-				f = dir + "/" + f
-			}
-			if !readable(f) {
-				decide("deny", "gh api が送るファイル "+basename(f)+" を読めない。ファイルを書くコマンドと gh api を別の Bash 呼び出しに分け、パスを直接書く")
-			}
-			text += "\n" + readBody(f) + "\n" + jsonStrings(f)
-		}
-		if anyLine(text, labelAPI) {
-			decide("deny", "gh api で label を書き換えない。human-approved 以外の label は gh pr edit --add-label で付ける")
-		}
-		if r := g.leakReason(shellOut(jsonEscapeNL.ReplaceAllString(text, " ")), dir); r != "" {
-			decide("deny", r)
-		}
-	}
-}
 
 // jsonStrings is `jq -r '.. | strings'` over the JSON values in file f.
 func jsonStrings(f string) string {
@@ -735,6 +449,11 @@ func jsonStrings(f string) string {
 	if err != nil {
 		return ""
 	}
+	return jsonStringsOf(data)
+}
+
+// jsonStringsOf is `jq -r '.. | strings'` over the JSON values in data.
+func jsonStringsOf(data []byte) string {
 	var out []string
 	var walk func(v any)
 	walk = func(v any) {
@@ -768,4 +487,24 @@ func globMatch(pattern, s string) bool {
 	pattern = strings.ReplaceAll(pattern, "[!", "[^")
 	ok, err := filepath.Match(strings.ReplaceAll(pattern, "/", "\x01"), strings.ReplaceAll(s, "/", "\x01"))
 	return err == nil && ok
+}
+
+// SessionID returns the session_id of a hook payload.
+func SessionID(payload []byte) string {
+	var p map[string]any
+	if json.Unmarshal(payload, &p) != nil {
+		return ""
+	}
+	return jqRaw(p["session_id"])
+}
+
+// LogDenial appends a denial by a shim or a git hook to outbound-guard.log
+// in the toolkit's data directory, the record of what the guard stopped.
+func LogDenial(env Env, reason string) {
+	f, err := os.OpenFile(filepath.Join(env.ToolkitData, "outbound-guard.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	fmt.Fprintf(f, "%d\tdeny\t%s\n", env.Now, strings.ReplaceAll(reason, "\n", " "))
 }

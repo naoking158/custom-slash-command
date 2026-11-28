@@ -30,10 +30,22 @@
 # conversation folders (brain/, where it keeps scratch files such as a PR
 # body), and on a nix machine read access to the nix store, where the shell
 # the terminal sandbox starts lives. Without that grant every command fails in
-# the sandbox and asks to run outside it. --check reports missing rules and
+# the sandbox and asks to run outside it. Read access to this repository and to
+# the toolkit's data directory lets the outbound guard's shims run in the
+# sandbox; without it the shell skips a shim it cannot read and runs the real
+# git or gh. --check reports missing rules and
 # --uninstall removes these rules, also when the user had added one of them by
 # hand. Commands the rules do not cover still go to Antigravity's own check,
 # and the outbound guard hook still denies what it denies.
+#
+# When Antigravity is present, install also links the outbound guard's shims
+# where Antigravity puts them first on the PATH of its commands, and makes
+# the guard's git hooks directory (Claude Code gets both from the SessionStart
+# hook instead):
+#   $HOME/.gemini/antigravity-cli/bin/git -> <repo>/scripts/hooks/shims/git
+#   $HOME/.gemini/antigravity-cli/bin/gh  -> <repo>/scripts/hooks/shims/gh
+# Without them the guard's Antigravity hook denies every command that looks
+# outbound; --check reports them missing.
 #
 # Also cleans up symlinks from the pre-plugin layout when they point into
 # this repo:
@@ -62,6 +74,7 @@ ANTIGRAVITY_AGENTS_LINK="$HOME/.gemini/config/plugins/my-agents"
 RULES_DIR="$CLAUDE_DIR/rules"
 AGY_SETTINGS="$HOME/.gemini/antigravity-cli/settings.json"
 AGY_PERMISSIONS="$REPO_ROOT/orca/settings/agy.permissions.json"
+AGY_BIN="$HOME/.gemini/antigravity-cli/bin"
 ORCA_DOCTOR="$REPO_ROOT/orca/bin/doctor"
 ORCA_PROFILE_LIB="$REPO_ROOT/orca/lib/profile.sh"
 
@@ -339,7 +352,8 @@ check_legacy() {
 # agy_rules — print the allow rules this toolkit adds to Antigravity, as a
 # JSON array.
 agy_rules() {
-  local extra=("write_file($HOME/.local/state/autopilot)" "write_file($HOME/.gemini/antigravity-cli/brain)")
+  local extra=("write_file($HOME/.local/state/autopilot)" "write_file($HOME/.gemini/antigravity-cli/brain)"
+    "read_file($REPO_ROOT)" "read_file(${MY_TOOLKIT_DATA:-$HOME/.claude/my-toolkit})")
   if [ -d /nix/store ]; then
     extra+=("read_file(/nix/store)" "read_file(/run/current-system)" "read_file(/etc/profiles)")
   fi
@@ -409,6 +423,31 @@ orca_problem() {
   fi
 }
 
+# Usage: agy_shims <install|check|uninstall> — link the outbound guard's
+# shims into the directory Antigravity puts first on its commands' PATH, and
+# on install make the guard's git hooks directory, which a command in
+# Antigravity's sandbox may not be able to write.
+agy_shims() {
+  command -v agy >/dev/null 2>&1 || [ -d "$(parent_dir "$AGY_SETTINGS")" ] || return 0
+  local mode="$1" name rc=0 bin os arch
+  printf 'Antigravity outbound guard shims (%s)\n' "$AGY_BIN"
+  for name in git gh; do
+    rule_link "$mode" "$AGY_BIN/$name" "$REPO_ROOT/scripts/hooks/shims/$name" || rc=1
+  done
+  if [ "$mode" = install ]; then
+    case "$(uname -s)" in Darwin) os=darwin ;; Linux) os=linux ;; *) os=unknown ;; esac
+    case "$(uname -m)" in arm64 | aarch64) arch=arm64 ;; x86_64 | amd64) arch=amd64 ;; *) arch=unknown ;; esac
+    bin="$REPO_ROOT/bin/my-toolkit-$os-$arch"
+    if [ -x "$bin" ] && dir="$("$bin" git-hooks "$REPO_ROOT/scripts/lib")"; then
+      printf '  OK     git hooks:      %s\n' "$dir"
+    else
+      printf '  ERROR  cannot make the guard'"'"'s git hooks directory with %s\n' "$bin" >&2
+      rc=1
+    fi
+  fi
+  return "$rc"
+}
+
 # Usage: orca_layer <install|check> — confirm orca/bin/doctor and the Orca
 # profile when an orca command is on PATH.
 orca_layer() {
@@ -454,6 +493,7 @@ case "$MODE" in
     done
     orca_layer install || failed=1
     agy_permissions install || failed=1
+    agy_shims install || failed=1
     ;;
   uninstall)
     uninstall_plugin_link "$PLUGIN_LINK" "$REPO_ROOT" || failed=1
@@ -461,6 +501,7 @@ case "$MODE" in
     uninstall_plugin_link "$ANTIGRAVITY_AGENTS_LINK" "$REPO_ROOT/antigravity-agents" || failed=1
     for_each_rule uninstall || failed=1
     agy_permissions uninstall || failed=1
+    agy_shims uninstall || failed=1
     for legacy in "${LEGACY_LINKS[@]}"; do
       cleanup_legacy "$legacy"
     done
@@ -475,6 +516,7 @@ case "$MODE" in
     done
     orca_layer check || failed=1
     agy_permissions check || failed=1
+    agy_shims check || failed=1
     ;;
 esac
 
