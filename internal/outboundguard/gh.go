@@ -51,10 +51,19 @@ func (c *Call) path(f string) string {
 // readArg reads a file argument as gh reads it: - and /dev/stdin are
 // standard input.
 func (c *Call) readArg(f string) string {
-	if f == "-" || f == "/dev/stdin" {
+	if isStdin(f) {
 		return c.input()
 	}
 	return readBody(c.path(f))
+}
+
+// isStdin reports whether a file argument names standard input.
+func isStdin(f string) bool {
+	switch f {
+	case "-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0":
+		return true
+	}
+	return false
 }
 
 // judged runs check and returns the reason it denied, or "".
@@ -75,7 +84,29 @@ func judged(check func()) (reason string) {
 // JudgeGh returns why gh may not run with c, or "".
 func JudgeGh(c *Call, env Env) string {
 	g := &guard{env: env}
-	return judged(func() { g.gh(c, expandGhAlias(c.Args, c.Getenv, env.Home)) })
+	return judged(func() { g.gh(c, groupFlagsLast(expandGhAlias(c.Args, c.Getenv, env.Home))) })
+}
+
+// groupFlagsLast moves the -R / --repo gh takes between a command group and
+// its command (`gh pr -R o/r merge 3`) after the command, where the command's
+// own grammar reads it.
+func groupFlagsLast(args []string) []string {
+	i := 1
+	for i < len(args) {
+		a := args[i]
+		if a == "-R" || a == "--repo" {
+			i += 2
+		} else if strings.HasPrefix(a, "-R") || strings.HasPrefix(a, "--repo=") {
+			i++
+		} else {
+			break
+		}
+	}
+	if i <= 1 || i >= len(args) {
+		return args
+	}
+	out := append([]string{args[0], args[i]}, args[1:i]...)
+	return append(out, args[i+1:]...)
 }
 
 var (
@@ -330,10 +361,10 @@ func (g *guard) ghAPI(c *Call, words []word, opts []option) {
 		}
 		body := c.readArg(f)
 		sent = append(sent, body)
-		if f != "-" {
-			sent = append(sent, jsonStrings(c.path(f)))
-		} else {
+		if isStdin(f) {
 			sent = append(sent, jsonStringsOf([]byte(body)))
+		} else {
+			sent = append(sent, jsonStrings(c.path(f)))
 		}
 	}
 	for i, w := range words {

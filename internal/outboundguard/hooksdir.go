@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // gitHookNames are the hooks the guard's hooks directory holds. Each one
@@ -27,43 +28,64 @@ func HooksDir(env Env) string { return filepath.Join(env.ToolkitData, "git-hooks
 
 // EnsureHooksDir makes HooksDir hold, under every name of gitHookNames and
 // nothing else, a read-only script that runs `bin git-hook <name>` with the
-// hook's arguments, and leaves the directory read-only. A tool that writes a
-// hook there fails instead of replacing it. It does nothing when that is
-// already so.
+// hook's arguments, in a read-only directory. A tool that writes a hook
+// there fails instead of replacing it. HooksDir is a link that is swapped in
+// one rename to a directory filled beforehand, so a git starting meanwhile
+// finds the old hooks or the new ones, never none. It does nothing when the
+// hooks are already so.
 func EnsureHooksDir(env Env, bin string) error {
-	dispatcher := bin
 	dir := HooksDir(env)
-	if hooksDirReady(dir, dispatcher) {
+	if hooksDirReady(dir, bin) {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
+	parent := filepath.Dir(dir)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
 		return err
 	}
-	_ = os.Chmod(dir, 0o755)
-	if err := os.RemoveAll(dir); err != nil {
-		return err
-	}
-	tmp, err := os.MkdirTemp(filepath.Dir(dir), ".git-hooks-")
+	tmp, err := os.MkdirTemp(parent, ".git-hooks-")
 	if err != nil {
 		return err
 	}
 	for _, n := range gitHookNames {
-		if err := os.WriteFile(filepath.Join(tmp, n), []byte(hookScript(dispatcher, n)), 0o555); err != nil {
+		if err := os.WriteFile(filepath.Join(tmp, n), []byte(hookScript(bin, n)), 0o555); err != nil {
 			return err
 		}
 	}
 	if err := os.Chmod(tmp, 0o555); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, dir); err != nil {
-		_ = os.Chmod(tmp, 0o755)
-		_ = os.RemoveAll(tmp)
-		if hooksDirReady(dir, dispatcher) {
-			return nil
-		}
+	link := tmp + ".link"
+	if err := os.Symlink(filepath.Base(tmp), link); err != nil {
 		return err
 	}
+	if st, err := os.Lstat(dir); err == nil && st.IsDir() {
+		_ = os.Chmod(dir, 0o755)
+		_ = os.RemoveAll(dir)
+	}
+	if err := os.Rename(link, dir); err != nil {
+		_ = os.Remove(link)
+		return err
+	}
+	removeOldHooks(parent, dir)
 	return nil
+}
+
+// removeOldHooks removes the hooks directories the link no longer names,
+// once they are a minute old: one another process is still filling or has
+// just linked is left alone.
+func removeOldHooks(parent, link string) {
+	current, _ := os.Readlink(link)
+	old, _ := filepath.Glob(filepath.Join(parent, ".git-hooks-*"))
+	for _, o := range old {
+		st, err := os.Lstat(o)
+		if err != nil || filepath.Base(o) == current || time.Since(st.ModTime()) < time.Minute {
+			continue
+		}
+		if st.IsDir() {
+			_ = os.Chmod(o, 0o755)
+		}
+		_ = os.RemoveAll(o)
+	}
 }
 
 func hooksDirReady(dir, dispatcher string) bool {

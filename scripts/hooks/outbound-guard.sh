@@ -42,6 +42,9 @@
 # This hook itself:
 #   - checks Notion MCP writes for the same leaks (without the git-tracked
 #     test);
+#   - denies a gh or a git push started by a path (/usr/bin/git push, ~/bin/gh
+#     pr ...), which skips the shim, and a line that sets PATH and runs gh, or
+#     git push --no-verify, which may skip it;
 #   - asks before `git push --tags` (a shim or hook cannot ask);
 #   - denies a Bash call that looks outbound (git push, gh pr / api / issue /
 #     release / gist / label) in a session whose shims and hooks are not on:
@@ -49,8 +52,10 @@
 #     session and the env file that turns them on, and the Antigravity
 #     adapter (antigravity-guard.sh) checks the shims are installed.
 #
-# Not stopped: a git or gh started without the shim and with the hooks
-# removed (an absolute path with -c core.hooksPath=, env -i, sudo), and a
+# Not stopped: a gh started by a path the line does not show ("$G" pr merge,
+# $(command -v gh)) or after a PATH it does not show; such a git push, when it
+# also skips the hooks (--no-verify, -c core.hooksPath=, env -i), or under
+# Antigravity, where the hooks come only through the shim; sudo; and a
 # program that talks to GitHub itself.
 #
 # Autonomy modes. A repository is in `strict` mode unless the machine-local

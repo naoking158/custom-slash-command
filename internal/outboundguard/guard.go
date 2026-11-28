@@ -157,6 +157,16 @@ var (
 		regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]\\](.*[^[:alnum:]_-])?)push([^[:alnum:]_-]|$)`),
 		regexp.MustCompile(`(^|[^[:alnum:]_.-])gh[[:space:]\\]+(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`),
 	}
+	// A gh or git started by a path, which does not go through the shim: the
+	// word a command starts with (after assignments and wrappers) is a path
+	// ending in /gh or /git.
+	cmdStart = `(^|[;&|({]|\$\(|` + "`" + `)[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|env|exec|command|nohup|time|nice|sudo)[[:space:]]+)*['"]?[^[:space:];&|()<>'"` + "`" + `]*`
+	pathGh   = regexp.MustCompile(cmdStart + `/gh['"]?[[:space:]]+['"]?(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`)
+	pathGit  = regexp.MustCompile(cmdStart + `/git['"]?[[:space:]](.*[^[:alnum:]_-])?(push|send-pack)([^[:alnum:]_-]|$)`)
+	// A PATH set on the line, which may put another gh or git before the shim.
+	pathSet  = regexp.MustCompile(`(^|[^[:alnum:]_])PATH\+?=`)
+	ghCall   = regexp.MustCompile(`(^|[^[:alnum:]_.-])gh[[:space:]]+(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`)
+	pushWord = regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]].*)?[[:space:]]push([^[:alnum:]_-]|$)`)
 	// git push --tags, with the abbreviations git takes.
 	tagPush = regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]].*)?[[:space:]]push([[:space:]].*)?[[:space:]]['"]?--(tags?|ta)(['"[:space:]]|$)`)
 )
@@ -193,6 +203,12 @@ func (g *guard) run(payload []byte) {
 			}
 		}
 		return
+	}
+	if anyLine(cmd, pathGh) || anyLine(cmd, pathGit) {
+		decide("deny", "パスを付けて起動した gh や git push は shim を通らず検査されない。gh / git は名前で呼ぶ")
+	}
+	if anyLine(cmd, pathSet) && (anyLine(cmd, ghCall) || (anyLine(cmd, pushWord) && strings.Contains(cmd, "--no-veri"))) {
+		decide("deny", "同じ行で PATH を変えると gh や git が shim を通らないことがある。PATH を変えるコマンドと gh / git push を別の Bash 呼び出しに分ける")
 	}
 	if anyLine(cmd, tagPush) {
 		decide("ask", "tag の push は deploy を起こしうる")

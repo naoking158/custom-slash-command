@@ -44,20 +44,20 @@ func main() {
 		if err != nil {
 			return
 		}
-		env := env(os.Args[2])
+		e := env(os.Args[2])
 		if os.Args[1] == "session-start" {
-			if err := outboundguard.EnsureHooksDir(env, self()); err != nil {
+			if err := outboundguard.EnsureHooksDir(e, self()); err != nil {
 				fmt.Fprintln(os.Stderr, "outbound-guard: cannot make the git hooks directory:", err)
 				os.Exit(1)
 			}
-			if err := outboundguard.RecordSession(env, outboundguard.SessionID(payload), os.Getenv("CLAUDE_ENV_FILE")); err != nil {
+			if err := outboundguard.RecordSession(e, outboundguard.SessionID(payload), os.Getenv("CLAUDE_ENV_FILE")); err != nil {
 				fmt.Fprintln(os.Stderr, "outbound-guard: cannot record the session:", err)
 				os.Exit(1)
 			}
-			fmt.Println(outboundguard.HooksDir(env))
+			fmt.Println(outboundguard.HooksDir(e))
 			return
 		}
-		fmt.Print(outboundguard.Run(payload, env))
+		fmt.Print(outboundguard.Run(payload, e))
 	case "gh-shim":
 		if len(os.Args) < 3 {
 			usage()
@@ -149,18 +149,18 @@ func shim(shimPath, name string, args []string, judge func(*outboundguard.Call) 
 	if reason := judge(c); reason != "" {
 		deny(reason)
 	}
-	real := realProgram(name, shimPath)
-	if real == "" {
+	prog := realProgram(name, shimPath)
+	if prog == "" {
 		fmt.Fprintf(os.Stderr, "outbound-guard: %s が shim の後の PATH にない\n", name)
 		os.Exit(127)
 	}
 	data, read := c.Stdin()
 	if !read {
-		err := syscall.Exec(real, append([]string{name}, runArgs...), os.Environ())
-		fmt.Fprintf(os.Stderr, "outbound-guard: %s を起動できない: %v\n", real, err)
+		err := syscall.Exec(prog, append([]string{name}, runArgs...), os.Environ())
+		fmt.Fprintf(os.Stderr, "outbound-guard: %s を起動できない: %v\n", prog, err)
 		os.Exit(126)
 	}
-	cmd := exec.Command(real, runArgs...)
+	cmd := exec.Command(prog, runArgs...)
 	cmd.Stdin = strings.NewReader(string(data))
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	os.Exit(exitCode(cmd.Run()))
@@ -181,6 +181,11 @@ func exitCode(err error) int {
 // of the name as git would have without the guard, with the same arguments
 // and standard input.
 func hook(name string, args []string) {
+	if x := os.Getenv("GIT_EXEC_PATH"); x != "" {
+		if st, err := os.Stat(filepath.Join(x, "git")); err == nil && !st.IsDir() {
+			outboundguard.GitPath = filepath.Join(x, "git")
+		}
+	}
 	dir, _ := os.Getwd()
 	c := outboundguard.NewCall(args, dir, os.Getenv, readStdin)
 	e := env("")
@@ -215,7 +220,7 @@ func hook(name string, args []string) {
 // common dir>/hooks. It returns "" when there is none or it is the guard's.
 func ownHook(dir, name, guardHooks string) string {
 	hooks := ""
-	if out, err := exec.Command("git", "config", "--show-scope", "--get-all", "core.hooksPath").Output(); err == nil {
+	if out, err := exec.Command(outboundguard.GitPath, "config", "--show-scope", "--get-all", "core.hooksPath").Output(); err == nil {
 		for _, l := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
 			if scope, v, ok := strings.Cut(l, "\t"); ok && scope != "command" {
 				hooks = v
@@ -223,7 +228,7 @@ func ownHook(dir, name, guardHooks string) string {
 		}
 	}
 	if hooks == "" {
-		out, err := exec.Command("git", "rev-parse", "--git-common-dir").Output()
+		out, err := exec.Command(outboundguard.GitPath, "rev-parse", "--git-common-dir").Output()
 		if err != nil {
 			return ""
 		}
@@ -260,9 +265,9 @@ func deny(reason string) {
 // realProgram returns the first name on PATH that is not the shim at
 // shimPath.
 func realProgram(name, shimPath string) string {
-	self, err := filepath.EvalSymlinks(shimPath)
+	shim, err := filepath.EvalSymlinks(shimPath)
 	if err != nil {
-		self = shimPath
+		shim = shimPath
 	}
 	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
 		if d == "" {
@@ -273,7 +278,7 @@ func realProgram(name, shimPath string) string {
 		if err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
 			continue
 		}
-		if r, err := filepath.EvalSymlinks(p); err == nil && r == self {
+		if r, err := filepath.EvalSymlinks(p); err == nil && r == shim {
 			continue
 		}
 		return p

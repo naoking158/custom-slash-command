@@ -3,7 +3,6 @@ package outboundguard
 import (
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 )
 
@@ -12,8 +11,8 @@ import (
 var gitValued = map[string]bool{"-C": true, "-c": true, "--git-dir": true, "--work-tree": true,
 	"--namespace": true, "--config-env": true, "--attr-source": true, "--super-prefix": true}
 
-// gitSplit returns the global options of git's arguments and the index of
-// its subcommand, len(args) when there is none.
+// gitSplit returns the index of git's subcommand in args, after its global
+// options; len(args) when there is none.
 func gitSplit(args []string) int {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
@@ -94,8 +93,11 @@ func judgeGitArgs(args []string, runGit func(args ...string) (string, bool)) {
 		}
 		sub, rest = exp[0], append(append([]string{}, exp[1:]...), rest...)
 	}
-	if sub == "push" {
+	switch sub {
+	case "push":
 		judgePushArgs(rest)
+	case "send-pack", "http-push":
+		decide("deny", "git "+sub+" は pre-push の検査を通らない。git push を使う")
 	}
 }
 
@@ -144,8 +146,6 @@ func ShimArgs(args []string, hooks string) []string {
 	out = append(out, "-c", "core.hooksPath="+hooks)
 	return append(out, args[i:]...)
 }
-
-const zeroSHA = "0000000000000000000000000000000000000000"
 
 func isZero(sha string) bool { return strings.Trim(sha, "0") == "" }
 
@@ -255,12 +255,4 @@ func JudgeCommitMsg(c *Call, env Env) string {
 			decide("deny", "commit message: "+r)
 		}
 	})
-}
-
-// abs returns dir made absolute and free of symbolic links where it can.
-func abs(dir string) string {
-	if d, err := filepath.EvalSymlinks(dir); err == nil {
-		return d
-	}
-	return dir
 }
