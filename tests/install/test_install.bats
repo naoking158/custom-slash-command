@@ -356,7 +356,7 @@ select_profile() {
   bash "$INSTALL" >/dev/null
   run bash "$INSTALL" --uninstall
   [ "$status" -eq 0 ]
-  [[ "$output" != *"doctor"* ]]
+  [[ "$output" != *"$REPO_ROOT/orca/bin/doctor"* && "$output" != *"Orca profile"* ]]
 }
 
 # ============================================================================
