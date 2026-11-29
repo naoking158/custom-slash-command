@@ -335,7 +335,12 @@ When `orca` is on PATH, `install.sh` and `--check` confirm that
 otherwise.
 
 - `orca/bin/doctor`: run from an Orca terminal; checks that Orca is reachable
-  and that both guards deny a push to `main`.
+  and that the outbound guard is in effect for Claude Code and, when it is
+  installed, Antigravity. In a throwaway repository with the shims and hooks
+  a session gets, a push to a work branch must land, and a push to `main`, a
+  commit message and a PR body citing `docs/reviews/` must be denied. A
+  failure names what is missing (the binary, a shim, the hooks, or
+  `install.sh` not run for Antigravity).
 - `orca/bin/start-goal [--name <name>] [--profile <profile>] <repo> "<goal>"`: creates an Orca
   worktree of `<repo>` from origin's default branch, adds the deny rules of
   `orca/settings/goal.deny.json` to its `.claude/settings.local.json` (the
