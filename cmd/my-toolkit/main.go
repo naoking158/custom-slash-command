@@ -12,8 +12,9 @@
 // which makes the git hooks directory, records the session and prints the
 // directory. install.sh starts git-hooks, which only makes and prints it.
 // The shims in scripts/hooks/shims start gh-shim and git-shim: each judges
-// the call, then runs the real program (the first one on PATH that is not
-// the shim) or exits 1 with the reason on stderr. Every hook in the guard's
+// the call, then runs the real program (the first one on PATH that is no
+// checkout's shim) or exits 1 with the reason on stderr; without a real git
+// (and, for gh, a real gh) on PATH it exits 127. Every hook in the guard's
 // hooks directory starts git-hook, which judges pre-push and commit-msg (exit
 // 1 stops git) and then runs the repository's own hook.
 package main
@@ -62,10 +63,8 @@ func main() {
 		if len(os.Args) < 3 {
 			usage()
 		}
-		if g := realProgram("git", filepath.Join(filepath.Dir(os.Args[2]), "git")); g != "" {
-			outboundguard.GitPath = g
-		}
-		shim(os.Args[2], "gh", os.Args[3:], func(c *outboundguard.Call) string {
+		outboundguard.GitPath = realProgram("git")
+		shim(realProgram("gh"), os.Args[3:], func(c *outboundguard.Call) string {
 			return outboundguard.JudgeGh(c, env(libDir(os.Args[2])))
 		}, os.Args[3:])
 	case "git-shim":
@@ -73,16 +72,14 @@ func main() {
 			usage()
 		}
 		args := os.Args[3:]
-		if g := realProgram("git", os.Args[2]); g != "" {
-			outboundguard.GitPath = g
-		}
+		outboundguard.GitPath = realProgram("git")
 		e := env(libDir(os.Args[2]))
 		hooks := outboundguard.HooksDir(e)
 		if err := outboundguard.EnsureHooksDir(e, self()); err != nil {
 			deny("git の検査用 hook を " + hooks + " に置けない: " + err.Error())
 		}
-		shim(os.Args[2], "git", args, func(c *outboundguard.Call) string {
-			return outboundguard.JudgeGit(c, realProgram("git", os.Args[2]))
+		shim(outboundguard.GitPath, args, func(c *outboundguard.Call) string {
+			return outboundguard.JudgeGit(c, outboundguard.GitPath)
 		}, outboundguard.ShimArgs(args, hooks))
 	case "git-hooks":
 		if len(os.Args) != 3 {
@@ -141,22 +138,17 @@ func readStdin() []byte {
 	return data
 }
 
-// shim judges a call of name and runs the real program with runArgs, or
+// shim judges a call and runs prog, the real program, with runArgs, or
 // stops it.
-func shim(shimPath, name string, args []string, judge func(*outboundguard.Call) string, runArgs []string) {
+func shim(prog string, args []string, judge func(*outboundguard.Call) string, runArgs []string) {
 	dir, _ := os.Getwd()
 	c := outboundguard.NewCall(args, dir, os.Getenv, readStdin)
 	if reason := judge(c); reason != "" {
 		deny(reason)
 	}
-	prog := realProgram(name, shimPath)
-	if prog == "" {
-		fmt.Fprintf(os.Stderr, "outbound-guard: %s が shim の後の PATH にない\n", name)
-		os.Exit(127)
-	}
 	data, read := c.Stdin()
 	if !read {
-		err := syscall.Exec(prog, append([]string{name}, runArgs...), os.Environ())
+		err := syscall.Exec(prog, append([]string{filepath.Base(prog)}, runArgs...), os.Environ())
 		fmt.Fprintf(os.Stderr, "outbound-guard: %s を起動できない: %v\n", prog, err)
 		os.Exit(126)
 	}
@@ -262,26 +254,14 @@ func deny(reason string) {
 	os.Exit(1)
 }
 
-// realProgram returns the first name on PATH that is not the shim at
-// shimPath.
-func realProgram(name, shimPath string) string {
-	shimFile, err := filepath.EvalSymlinks(shimPath)
-	if err != nil {
-		shimFile = shimPath
+// realProgram returns the real name on PATH, after the guard's shims of
+// every checkout. Without one the call is stopped: running a shim instead
+// would call the shims in turn without end.
+func realProgram(name string) string {
+	p := outboundguard.RealProgram(name, os.Getenv("PATH"))
+	if p == "" {
+		fmt.Fprintf(os.Stderr, "outbound-guard: %s が shim の後の PATH にない\n", name)
+		os.Exit(127)
 	}
-	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
-		if d == "" {
-			continue
-		}
-		p := filepath.Join(d, name)
-		st, err := os.Stat(p)
-		if err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
-			continue
-		}
-		if r, err := filepath.EvalSymlinks(p); err == nil && r == shimFile {
-			continue
-		}
-		return p
-	}
-	return ""
+	return p
 }
