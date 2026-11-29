@@ -707,18 +707,25 @@ var guardTests = []struct {
 			f.tmp + "/stub/gh \\\n  pr merge 3",
 			`hash -p ` + f.tmp + `/stub/gh gh; gh pr merge 3`,
 			`gh -X PUT api repos/o/r/pulls/3/merge`,
+			`"env" -u PATH git push --no-verify ` + r + ` HEAD:main`,
+			`'env' -u PATH git push --no-verify ` + r + ` HEAD:main`,
+			`"/usr/bin/env" -i git push ` + r + ` HEAD:main`,
+			`exec -c git push ` + r + ` HEAD:main`,
+			`env - git push ` + r + ` HEAD:main`,
+			"echo ok # don't\n/usr/bin/git push --no-verify " + r + " HEAD:main",
+			"gi\\\nt push origin main",
 		} {
 			f.guard(c).deny()
 		}
 		f.write("leak.md", "fixed H001\n")
 		f.write("leak.json", `{"body":"fixed H001"}`)
+		f.guard(`env GIT_SSH_COMMAND='ssh -i k' git push origin feature/x`).allow()
+		f.guard(`env X=1 git rebase -i main >/dev/null 2>&1; true`).allow()
 		f.guard(`gh --input ` + f.tmp + `/leak.json api repos/o/r/issues/1/comments`).deny()
 		f.guard(`gh -R me/template pr create --draft --base "" --body-file ` + f.tmp + `/leak.md --title t`).deny()
 		f.guard(`env | grep -i proxy && git push origin feature/x`).allow()
 		f.guard(`cat ~/.config/gh/hosts.yml && gh pr view 3`).allow()
 		f.guard(`env - PATH=/usr/bin gh pr view 3`).deny()
-		f.write("leak.json", `{"body":"fixed H001"}`)
-		f.write("leak.md", "fixed H001\n")
 		f.guard(`gh api --silent --input ` + f.tmp + `/leak.json repos/o/r/issues/1/comments`).deny()
 		f.guard(`gh api -i -F body=@` + f.tmp + `/leak.md repos/o/r/issues/1/comments`).deny()
 		f.guard(`gh pr comment 3 --body "set PATH=/x first"`).deny()

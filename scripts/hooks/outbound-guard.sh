@@ -64,7 +64,8 @@
 #
 # Not stopped: a gh started through a path the line does not show ("$G" pr
 # merge with G a path, $(command -v -a gh | tail -1), a PATH set by a script
-# the line runs); a git started that way, or through git's own programs
+# the line runs or through read, for, printf -v or zsh's path=<dir>); a git
+# started that way, or through git's own programs
 # ("$(git --exec-path)"/git-push), that also skips the hooks (--no-verify,
 # -c core.hooksPath=), or under Antigravity, where the hooks come only
 # through the shim, any git push started that way; sudo; and a program that
