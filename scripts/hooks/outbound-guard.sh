@@ -48,13 +48,14 @@
 #     ending in /gh and a gh group word (pr, api, issue, release, gist,
 #     label); a line with a path ending in /git and push, send-pack or
 #     http-push; and a line that changes how names are found (PATH=, also
-#     inside quotes; zsh path=(...); hash; command -p) or clears the
-#     environment (env -i / -P / - / -u PATH, with any options between;
-#     exec -c) and runs gh, or runs git with env clearing or a way to skip
-#     the hooks (--no-verify, core.hooksPath, send-pack, http-push,
-#     GIT_CONFIG_*). Text that only mentions these (a body saying
-#     "set PATH=/x", `ls ~/.config/gh && gh pr list`) is denied too: split
-#     such a call, or pass the body with --body-file;
+#     inside quotes; zsh path=(...); hash; command -p) or may clear the
+#     environment or move the search through env (the word env with a flag
+#     holding i or P, or a lone -, anywhere on the line; -u PATH; exec -c)
+#     and runs gh, or runs git with that or a way to skip the hooks
+#     (--no-verify, core.hooksPath, send-pack, http-push, GIT_CONFIG_*).
+#     Text that only mentions these (a body saying "set PATH=/x",
+#     `ls ~/.config/gh && gh pr list`, `env | grep -i proxy && git push`) is
+#     denied too: split such a call, or pass the body with --body-file;
 #   - asks before `git push --tags` (a shim or hook cannot ask);
 #   - denies a Bash call that looks outbound (git push, gh pr / api / issue /
 #     release / gist / label) in a session whose shims and hooks are not on:

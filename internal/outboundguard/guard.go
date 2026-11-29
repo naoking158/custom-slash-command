@@ -157,19 +157,22 @@ var (
 		regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]\\](.*[^[:alnum:]_-])?)push([^[:alnum:]_-]|$)`),
 		regexp.MustCompile(`(^|[^[:alnum:]_.-])gh[[:space:]\\]+(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`),
 	}
-	// The bypass net reads the raw line, continuation lines joined, and errs
-	// toward denying: a line with a path to gh and a gh group word; a line
-	// with a path to git and a push word; a line that changes how names are
-	// found (PATH=, zsh path=(...), hash, command -p) or clears the
-	// environment (env -i / -P / - / -u PATH, exec -c) and runs gh, or runs
-	// git with env clearing or a way to skip the hooks.
+	// The bypass net reads the raw line, and again with continuation lines
+	// joined, and errs toward denying: a line with a path to gh and a gh
+	// group word; a line with a path to git and a push word; a line that
+	// changes how names are found (PATH=, zsh path=(...), hash, command -p,
+	// env -P) or clears the environment (the word env with a -i, -P or lone -
+	// anywhere on the line, -u PATH, exec -c) and runs gh, or runs git with
+	// env clearing or a way to skip the hooks.
 	pathGh   = regexp.MustCompile(`[^[:space:]<>'"]*/gh['"]?([[:space:]\\;)]|$)`)
 	ghGroup  = regexp.MustCompile(`(^|[^[:alnum:]_-])(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`)
 	pathGit  = regexp.MustCompile(`(^|[^<>[:alnum:]_.-])['"]?[^[:space:]<>'"]*/git['"]?[[:space:]]`)
 	pushWord = regexp.MustCompile(`(^|[^[:alnum:]_-])(push|send-pack|http-push)([^[:alnum:]_-]|$)`)
 	hookSkip = regexp.MustCompile(`(?i)--no-veri|hookspath|send-pack|http-push|GIT_CONFIG_(COUNT|KEY|VALUE|PARAMETERS)`)
 	pathSet  = regexp.MustCompile(`(^|[^[:alnum:]_])PATH\+?=|(^|[^[:alnum:]_])path(\+?=\(|\[[^]]*\]=)|(^|[^[:alnum:]_.-])hash[[:space:]]+(-p[[:space:]]+[^[:space:]]+[[:space:]]+)?(gh|git)([=[:space:];]|$)|(^|[^[:alnum:]_.-])command[[:space:]]+(-[[:alpha:]]*[[:space:]]+)*-[[:alpha:]]*p`)
-	envClear = regexp.MustCompile(`(^|[^[:alnum:]_-])['"]?([^[:space:]<>'"]*/)?env['"]?([[:space:]]+(-[^;&|[:space:]'"]*([[:space:]]+[^-;&|[:space:]'"][^;&|[:space:]'"]*)?|[[:alpha:]_][[:alnum:]_]*=('[^']*'|"[^"]*"|[^;&|[:space:]'"])*))*[[:space:]]+(-[[:alpha:]]*[iP][[:alpha:]]*|-|--ignore-environment)([[:space:]]|$)|(^|[^[:alnum:]_-])(-[[:alpha:]]*u|--unset)[[:space:]=]*PATH([^[:alnum:]_]|$)|exec[[:space:]]+-[[:alpha:]]*c`)
+	envWord  = regexp.MustCompile(`(^|[^[:alnum:]_-])['"]?([^[:space:]<>'"]*/)?env['"]?([[:space:]]|$)`)
+	envFlag  = regexp.MustCompile(`(^|[[:space:]'"])(-[[:alpha:]]*[iP][[:alpha:]]*|-|--ig[[:alpha:]-]*)(['"[:space:]]|$)`)
+	unsetPth = regexp.MustCompile(`(-[[:alpha:]]*u|--unset)['"]?[[:space:]=]*['"]?PATH([^[:alnum:]_]|$)|exec[[:space:]]+-[[:alpha:]]*c`)
 	ghCall   = regexp.MustCompile(`(^|[^[:alnum:]_.-])gh[[:space:]]`)
 	gitCall  = regexp.MustCompile(`(^|[^[:alnum:]_.-])git[[:space:]]`)
 	// git push --tags, with the abbreviations git takes.
@@ -197,9 +200,13 @@ func (g *guard) run(payload []byte) {
 	if input == nil {
 		return
 	}
-	cmd := strings.ReplaceAll(jqRaw(input["command"]), "\\\n", "")
-	if cmd == "" {
+	raw := jqRaw(input["command"])
+	if raw == "" {
 		return
+	}
+	cmd := raw
+	if joined := strings.ReplaceAll(raw, "\\\n", ""); joined != raw {
+		cmd = joined + "\n" + raw
 	}
 	if !g.active(p) {
 		for _, re := range outboundCmd {
@@ -212,12 +219,24 @@ func (g *guard) run(payload []byte) {
 	if (anyLine(cmd, pathGh) && anyLine(cmd, ghGroup)) || (anyLine(cmd, pathGit) && anyLine(cmd, pushWord)) {
 		decide("deny", "パスを付けた gh や、パスを付けた git で push する行は shim を通らないことがある。gh / git は名前で呼ぶ（パスを含む行は別の Bash 呼び出しに分ける）")
 	}
-	if (anyLine(cmd, pathSet) || anyLine(cmd, envClear)) && (anyLine(cmd, ghCall) || (anyLine(cmd, gitCall) && (anyLine(cmd, hookSkip) || anyLine(cmd, envClear)))) {
+	if (anyLine(cmd, pathSet) || g.envClears(cmd)) && (anyLine(cmd, ghCall) || (anyLine(cmd, gitCall) && (anyLine(cmd, hookSkip) || g.envClears(cmd)))) {
 		decide("deny", "PATH や gh / git の探し方を変える（PATH=、path=(…)、hash、command -p）か環境を消す（env -i など）行では、gh や git が shim と hook を通らないことがある。その操作と gh / git を別の Bash 呼び出しに分ける（本文に PATH= を書くときは --body-file で渡す）")
 	}
 	if anyLine(cmd, tagPush) {
 		decide("ask", "tag の push は deploy を起こしうる")
 	}
+}
+
+// envClears reports whether cmd may clear the environment or change where
+// names are found through env: the word env with a flag holding i or P, or a
+// lone -, anywhere on a line; -u PATH; exec -c.
+func (g *guard) envClears(cmd string) bool {
+	for _, l := range strings.Split(cmd, "\n") {
+		if (envWord.MatchString(l) && envFlag.MatchString(l)) || unsetPth.MatchString(l) {
+			return true
+		}
+	}
+	return false
 }
 
 // active reports whether the shims and hooks are on for the call: the

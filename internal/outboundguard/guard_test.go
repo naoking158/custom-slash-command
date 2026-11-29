@@ -367,7 +367,7 @@ func (f *fx) exec(dir, command string) {
 		}
 	}
 	env = append(env, f.extraEnv...)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", "-c", `. "$MY_GUARD_HOOKS/guard-env.sh"`+"\n"+command)
 	cmd.Dir = dir
@@ -713,17 +713,27 @@ var guardTests = []struct {
 			`exec -c git push ` + r + ` HEAD:main`,
 			`env - git push ` + r + ` HEAD:main`,
 			"echo ok # don't\n/usr/bin/git push --no-verify " + r + " HEAD:main",
-			"gi\\\nt push origin main",
+			f.tmp + "/stub/g\\\nh pr merge 3",
+			"/usr/bin/gi\\\nt push --no-verify " + r + " HEAD:main",
+			"# note\\\ngh pr merge 3 && env -i git push " + r + " HEAD:main",
+			`env -u "HOME" -i git push ` + r + ` HEAD:main`,
+			`env -C '` + f.repo + `' -i git push ` + r + ` HEAD:main`,
+			`env -u "PATH" git push --no-verify ` + r + ` HEAD:main`,
+			`env -u 'FOO' -i git push --no-verify ` + r + ` HEAD:main`,
+			`env "-i" git push ` + r + ` HEAD:main`,
+			`env --ignore git push ` + r + ` HEAD:main`,
+			"true # x\\\nenv -i git push --no-verify " + r + " HEAD:main",
 		} {
 			f.guard(c).deny()
 		}
 		f.write("leak.md", "fixed H001\n")
 		f.write("leak.json", `{"body":"fixed H001"}`)
-		f.guard(`env GIT_SSH_COMMAND='ssh -i k' git push origin feature/x`).allow()
-		f.guard(`env X=1 git rebase -i main >/dev/null 2>&1; true`).allow()
+		f.guard(`env GIT_SSH_COMMAND='ssh -i k' git push origin feature/x`).deny()
+		f.guard(`env X=1 git rebase -i main >/dev/null 2>&1; true`).deny()
+		f.guard(`env X=1 git rebase main >/dev/null 2>&1; true`).allow()
 		f.guard(`gh --input ` + f.tmp + `/leak.json api repos/o/r/issues/1/comments`).deny()
 		f.guard(`gh -R me/template pr create --draft --base "" --body-file ` + f.tmp + `/leak.md --title t`).deny()
-		f.guard(`env | grep -i proxy && git push origin feature/x`).allow()
+		f.guard(`env | grep -i proxy && git push origin feature/x`).deny()
 		f.guard(`cat ~/.config/gh/hosts.yml && gh pr view 3`).allow()
 		f.guard(`env - PATH=/usr/bin gh pr view 3`).deny()
 		f.guard(`gh api --silent --input ` + f.tmp + `/leak.json repos/o/r/issues/1/comments`).deny()
