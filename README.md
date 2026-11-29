@@ -144,7 +144,7 @@ automatically when matching files are read — no invocation needed.
 | Event | Script | Purpose |
 |-------|--------|---------|
 | `SessionStart` | `session-start-guard.sh` | Turns on the outbound guard for the session's Bash commands (see [Outbound guard](#outbound-guard)) |
-| `PreToolUse` | `outbound-guard.sh` | The outbound guard's front check, and the leak check of Notion writes |
+| `PreToolUse` | `outbound-guard.sh` | The outbound guard's check before a call runs (see [Outbound guard](#outbound-guard)), and the leak check of Notion writes |
 | `SessionEnd` | `session-end.sh` | Appends a session index for `/my:retro` |
 | `UserPromptSubmit` | `prompt-capture.sh` | Queues corrections for `/my:retro` |
 
@@ -155,8 +155,8 @@ These are Claude Code hooks (`hooks/hooks.json`). Antigravity reads the root
 ### Outbound guard
 
 The guard judges `git` and `gh` where they run, with the arguments,
-environment and directory they really get, so variables, `eval`, aliases and
-`GIT_DIR` do not hide a command:
+environment and directory they really get, so variables in their arguments,
+`eval`, aliases and `GIT_DIR` do not hide what they do:
 
 - A `gh` shim first on PATH keeps PRs drafts and unmerged in strict
   repositories ([Autonomy modes](#autonomy-modes)), denies adding the
@@ -169,22 +169,24 @@ environment and directory they really get, so variables, `eval`, aliases and
   sends to the default branch, a rewound or deleted branch, and commit
   messages with the leaks above; its `commit-msg` checks the message. The
   repository's own hooks still run after them.
-- The `PreToolUse` hook asks before `git push --tags`, and denies a line that
-  may skip the shims: `gh` or `git push` started by a path, or a line that
-  changes `PATH` or clears the environment (`env -i`) and runs `gh` or a
-  hook-skipping `git`. It reads the line as text and errs toward denying,
-  so a line that only mentions these (a PR body saying `PATH=/x`) is denied
-  too: split the call, or pass the body with `--body-file`.
+- The `PreToolUse` hook asks before `git push --tags`, and denies a call that
+  may skip the shims: `gh` or `git push` started by a path, or a call that
+  changes `PATH` or clears the environment (`env -i`) and runs `gh`, or `git`
+  with `env -i` or a way to skip the hooks. It reads the call as text and
+  errs toward denying, so a call that only mentions these (a PR body saying
+  `PATH=/x`) is denied too: split the call, or pass the body with
+  `--body-file`.
 
-Not stopped: a `gh` started through a path the line does not show
-(`"$G" pr merge`), such a `git` that also skips the hooks (`--no-verify`;
-under Antigravity, any such `git push`), `sudo`, and programs that talk to
-GitHub directly. The guard catches an agent's mistakes; the server side
+Not stopped: a `gh` started through a path the call does not show
+(`"$G" pr merge`); such a `git` that also skips the hooks (`--no-verify`);
+under Antigravity, any `git push` started that way; `sudo`; and programs that
+talk to GitHub directly. The guard catches an agent's mistakes; the server side
 (branch protection) is the boundary.
 
 A denial by a shim or hook exits 1 with `outbound-guard:` and the reason on
 stderr. The guard is on in a Claude Code session started after installing:
-open a new session after `install.sh` or `git pull`. A session where it is
+open a new session after `install.sh` or `git pull` (`/reload-plugins` does
+not turn it on). A session where it is
 not on gets every `git push` and `gh pr`/`api`/`issue`/`release`/`gist`/
 `label` call denied. For Antigravity, `install.sh` puts the shims in place
 ([Antigravity](#antigravity)).
@@ -270,9 +272,9 @@ The installer creates these symlinks and cleans up symlinks from the old
 | `~/.claude/rules/<f>.md` → `<repo>/rules/<f>.md` | created, one per rules file except `AGENTS.md` and `antigravity.md` |
 | `~/.prompts`, `~/.claude/commands`, `~/.claude/agents` | removed if they point into this repo (legacy layout) |
 
-Restart Claude Code (or `/reload-plugins`) and start a new Antigravity
-conversation after installing; the outbound guard is on only in Claude Code
-sessions started after that. After `git pull`, run `install.sh` again: a
+Restart Claude Code and start a new Antigravity conversation after
+installing (`/reload-plugins` loads the skills but does not turn on the
+outbound guard, which a new session does). After `git pull`, run `install.sh` again: a
 new link or rule takes effect only then. Verify with
 `./scripts/install.sh --check`; remove with `--uninstall`. The installer
 never overwrites real files or foreign symlinks (`--force` retargets a stray
@@ -288,7 +290,7 @@ it into `~/.gemini/config/plugins/`.
 |------|----------------|
 | Skills | Load from `skills/`; `rules/antigravity.md` maps the Claude Code terms |
 | `rules/principles.md` | Always on, through `rules/AGENTS.md` |
-| Outbound guard | The shims in `~/.gemini/antigravity-cli/bin`, which Antigravity puts first on its commands' PATH, and the git hooks they give git. Root `hooks.json` → `antigravity-guard.sh` runs the front check on `run_command` and on the input `manage_task` sends to a background command; without both shims and the read rules below it denies every command that looks outbound. The guard's `ask` becomes `force_ask`; the Notion write check is not wired |
+| Outbound guard | The shims in `~/.gemini/antigravity-cli/bin`, which Antigravity puts first on its commands' PATH, and the git hooks they give git. Root `hooks.json` → `antigravity-guard.sh` runs the check before a call on `run_command` and on the input `manage_task` sends to a background command; without both shims and the read rules below it denies every command that looks outbound. The guard's `ask` becomes `force_ask`; the Notion write check is not wired |
 | Agents | `agents/` keeps Claude Code tool names and stays hidden from Antigravity (`mainAgent: false`, `subagent: false`). `antigravity-agents/` (installed as the `my-agents` plugin) offers each one as an Antigravity subagent of the same name with Antigravity tool names, whose instructions are the `agents/` file; a step that launches an agent starts it with `invoke_subagent`. When the subagent cannot start, the step runs in the same conversation with the result marked `非隔離`, and diff-reviewer's plan-blind first pass is skipped |
 | `/my:autopilot` | Runs on Antigravity, started by `start-goal` with an `antigravity` implement line |
 | `/my:retro --deep` | `skills/retro/scripts/transcript-digest.sh` reads Antigravity transcripts as well as Claude Code ones |
