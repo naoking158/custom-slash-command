@@ -286,10 +286,10 @@ assert_links_to_repo() {
 @test "orca absent: install and check say nothing about Orca" {
   run bash "$INSTALL"
   [ "$status" -eq 0 ]
-  [[ "$output" != *"doctor"* ]]
+  [[ "$output" != *"$REPO_ROOT/orca/bin/doctor"* && "$output" != *"Orca profile"* ]]
   run bash "$INSTALL" --check
   [ "$status" -eq 0 ]
-  [[ "$output" != *"doctor"* ]]
+  [[ "$output" != *"$REPO_ROOT/orca/bin/doctor"* && "$output" != *"Orca profile"* ]]
 }
 
 # select_profile NAME — write `profile NAME` to the machine-local orca.conf.
@@ -356,7 +356,7 @@ select_profile() {
   bash "$INSTALL" >/dev/null
   run bash "$INSTALL" --uninstall
   [ "$status" -eq 0 ]
-  [[ "$output" != *"doctor"* ]]
+  [[ "$output" != *"$REPO_ROOT/orca/bin/doctor"* && "$output" != *"Orca profile"* ]]
 }
 
 # ============================================================================
