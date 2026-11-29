@@ -1,0 +1,37 @@
+#!/usr/bin/env bats
+# Tests for tests/test_env.bash, which every bats file loads first.
+#
+# Contract under test:
+#   - After it, no GIT_*, GH_*, MY_*, CLAUDE_*, ORCA_* or AGY_* variable is
+#     left, and no PATH entry holds the guard's git or gh shim, linked or not;
+#     the other PATH entries stay in order.
+#   - Every bats file under tests/ loads it.
+
+load ../test_env
+
+setup() {
+  REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
+  TMP="$BATS_TEST_TMPDIR"
+}
+
+@test "a session's shims and git settings are gone after it, and the rest of PATH stays" {
+  mkdir -p "$TMP/agy-bin" "$TMP/other"
+  ln -s "$REPO_ROOT/scripts/hooks/shims/gh" "$TMP/agy-bin/gh"
+  printf '#!/bin/sh\necho other\n' >"$TMP/other/git"
+  chmod +x "$TMP/other/git"
+  run env PATH="$REPO_ROOT/scripts/hooks/shims:$TMP/agy-bin:$TMP/other:$PATH" \
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$TMP/hooks" \
+    GH_REPO=me/x MY_TOOLKIT_DATA="$TMP/data" CLAUDE_ENV_FILE="$TMP/env" ORCA_TERMINAL_HANDLE=t AGY_BIN="$TMP/agy-bin" \
+    bash -c '. "$1/tests/test_env.bash"; env | grep -E "^(GIT|GH|MY|CLAUDE|ORCA|AGY)_" ; echo "PATH=$PATH"' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ "${#lines[@]}" -eq 1 ]
+  [ "${lines[0]}" = "PATH=$TMP/other:$PATH" ]
+}
+
+@test "every bats file loads it" {
+  local f missing=""
+  while IFS= read -r f; do
+    grep -qx 'load ../test_env' "$f" || missing="$missing $f"
+  done < <(find "$REPO_ROOT/tests" -name '*.bats' -type f)
+  [ -z "$missing" ] || { echo "not loading tests/test_env.bash:$missing"; return 1; }
+}

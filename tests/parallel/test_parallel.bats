@@ -5,6 +5,8 @@
 #   - Every test of the fixture gets the same ok / not ok as under bats.
 #   - The summary counts every test, and the exit status is 1 when one fails.
 
+load ../test_env
+
 bats_require_minimum_version 1.5.0
 
 setup() {

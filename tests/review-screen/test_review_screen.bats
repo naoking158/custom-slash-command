@@ -3,6 +3,8 @@
 
 # `run --separate-stderr` is needed to assert on the exit-3/exit-4 violation
 # lines without stdout's success line getting mixed in.
+load ../test_env
+
 bats_require_minimum_version 1.5.0
 
 setup() {

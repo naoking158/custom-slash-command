@@ -1,6 +1,8 @@
 #!/usr/bin/env bats
 # Unit tests for skills/retro/scripts/redact.sh — Spec §9.1.
 
+load ../test_env
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   REDACT="$REPO_ROOT/skills/retro/scripts/redact.sh"

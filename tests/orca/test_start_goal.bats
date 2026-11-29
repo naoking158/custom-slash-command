@@ -15,6 +15,7 @@
 
 bats_require_minimum_version 1.5.0
 
+load ../test_env
 load ../fake_bin
 
 setup_file() {
@@ -40,7 +41,6 @@ setup() {
   export GIT_CONFIG_GLOBAL=/dev/null XDG_CONFIG_HOME="$TMP/home/.config"
   export MY_ORCA_PROFILE="work"
   export FAKE="$TMP"
-  unset ORCA_TERMINAL_HANDLE
   make_repo
   fake_orca
   fake_bin "$FAKE_BIN/sleep" <<'SH'

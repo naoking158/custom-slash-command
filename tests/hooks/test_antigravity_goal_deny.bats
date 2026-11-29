@@ -10,6 +10,8 @@
 #   - Everything else gets {"decision":"allow"}.
 #   - Unreadable input is denied, and the hook always exits 0.
 
+load ../test_env
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   HOOK="$REPO_ROOT/scripts/hooks/antigravity-goal-deny.sh"

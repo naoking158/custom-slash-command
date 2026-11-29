@@ -14,6 +14,7 @@
 #   - The audit changes no worktree, file or ref.
 #   - Bad options and non-repositories exit 2.
 
+load ../test_env
 load ../fake_bin
 
 setup() {

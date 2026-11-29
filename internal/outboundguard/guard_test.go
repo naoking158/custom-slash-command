@@ -156,6 +156,7 @@ func (e *gitError) Error() string {
 }
 
 func TestMain(m *testing.M) {
+	clearInheritedEnv()
 	code := m.Run()
 	if setupDir != "" {
 		_ = filepath.WalkDir(setupDir, func(p string, d fs.DirEntry, err error) error {
@@ -167,6 +168,28 @@ func TestMain(m *testing.M) {
 		_ = os.RemoveAll(setupDir)
 	}
 	os.Exit(code)
+}
+
+// clearInheritedEnv removes what the tests would otherwise take from the
+// shell that started them, as tests/test_env.bash does for the bats tests:
+// the GIT_*, GH_*, MY_*, CLAUDE_*, ORCA_* and AGY_* variables, and every PATH
+// entry holding the guard's git or gh shim.
+func clearInheritedEnv() {
+	for _, kv := range os.Environ() {
+		k, _, _ := strings.Cut(kv, "=")
+		for _, p := range []string{"GIT_", "GH_", "MY_", "CLAUDE_", "ORCA_", "AGY_"} {
+			if strings.HasPrefix(k, p) {
+				os.Unsetenv(k)
+			}
+		}
+	}
+	var kept []string
+	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
+		if !isShim(filepath.Join(d, "git"), "git") && !isShim(filepath.Join(d, "gh"), "gh") {
+			kept = append(kept, d)
+		}
+	}
+	os.Setenv("PATH", strings.Join(kept, string(os.PathListSeparator)))
 }
 
 func copyTree(src, dst string) error {

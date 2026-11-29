@@ -17,6 +17,8 @@
 #   - Every other call, and unreadable input, gets {"decision":"allow"}.
 #   - The hook always exits 0 (Antigravity ignores a failing hook).
 
+load ../test_env
+
 bats_require_minimum_version 1.5.0
 
 setup() {

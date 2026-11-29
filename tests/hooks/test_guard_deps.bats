@@ -7,6 +7,7 @@
 #   - A guard that cannot read its payload denies a call that looks outbound.
 #   - It says nothing about a call that matches none of the outbound patterns.
 
+load ../test_env
 load ../fake_bin
 
 setup() {

@@ -7,6 +7,7 @@
 #   - `gate` passes a pull request that changes no guardrail and holds one
 #     that does until it carries the label, added after the last push.
 
+load ../test_env
 load ../fake_bin
 
 setup() {

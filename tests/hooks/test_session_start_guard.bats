@@ -11,6 +11,8 @@
 #   - The PreToolUse hook takes the session as guarded only after the hook ran.
 #   - Without CLAUDE_ENV_FILE nothing is written or recorded.
 
+load ../test_env
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   HOOK="$REPO_ROOT/scripts/hooks/session-start-guard.sh"

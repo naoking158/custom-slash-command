@@ -10,6 +10,8 @@
 #     left alone.
 #   - A label given through a variable or a file is judged by its value.
 
+load ../test_env
+
 setup() {
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
