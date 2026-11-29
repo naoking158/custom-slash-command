@@ -8,6 +8,8 @@
 #   - With no real one after the shims, the call is stopped (exit 127), not
 #     run unjudged.
 
+bats_require_minimum_version 1.5.0
+
 load ../fake_bin
 
 setup() {
@@ -81,20 +83,23 @@ shims_path() {
 }
 
 @test "git is stopped when only shims are on PATH" {
-  run limited env PATH="$(shims_path):$TMP/tools" git --version
-  [ "$status" -eq 127 ]
+  run -127 limited env PATH="$(shims_path):$TMP/tools" git --version
   [[ "$output" == *"git が shim の後の PATH にない"* ]]
 }
 
 @test "git without a binary is stopped when only shims are on PATH" {
-  run limited env PATH="$(shims_path nobin):$TMP/tools" git --version
-  [ "$status" -eq 127 ]
+  run -127 limited env PATH="$(shims_path nobin):$TMP/tools" git --version
   [[ "$output" == *"git が shim の後の PATH にない"* ]]
+}
+
+@test "gh is stopped when no real gh is on PATH" {
+  rm "$TMP/real/gh"
+  run -127 limited env PATH="$(shims_path):$TMP/real:$TMP/tools" gh --version
+  [[ "$output" == *"gh が shim の後の PATH にない"* ]]
 }
 
 @test "gh is stopped when no real git is on PATH" {
   rm "$TMP/real/git"
-  run limited env PATH="$(shims_path):$TMP/real:$TMP/tools" gh --version
-  [ "$status" -eq 127 ]
+  run -127 limited env PATH="$(shims_path):$TMP/real:$TMP/tools" gh --version
   [[ "$output" == *"git が shim の後の PATH にない"* ]]
 }
