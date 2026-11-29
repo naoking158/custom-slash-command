@@ -728,7 +728,8 @@ var guardTests = []struct {
 			`env -iC` + f.repo + ` git push ` + r + ` HEAD:main`,
 			`env -P` + f.tmp + `/stub gh pr merge 3`,
 			`env -i "git" push ` + r + ` HEAD:main`,
-			`PATH=/usr/bin:$PATH "gh" pr merge 3`,
+			`PATH=` + f.tmp + `/stub "gh" pr merge 3`,
+			`env --split-string=-i git push ` + r + ` HEAD:main`,
 			`$(command -v env) -i git push ` + r + ` HEAD:main`,
 			"true # x\\\nenv -i git push --no-verify " + r + " HEAD:main",
 		} {

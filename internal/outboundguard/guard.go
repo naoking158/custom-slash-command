@@ -157,13 +157,13 @@ var (
 		regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]\\](.*[^[:alnum:]_-])?)push([^[:alnum:]_-]|$)`),
 		regexp.MustCompile(`(^|[^[:alnum:]_.-])gh[[:space:]\\]+(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`),
 	}
-	// The bypass net reads the raw line, and again with continuation lines
-	// joined, and errs toward denying: a line with a path to gh and a gh
-	// group word; a line with a path to git and a push word; a line that
-	// changes how names are found (PATH=, zsh path=(...), hash, command -p)
-	// or, through env, may clear the environment or move the search (the word
-	// env with a dash word holding i or P, or a lone -
-	// anywhere on the line, -u PATH, exec -c) and runs gh, or runs git with
+	// The bypass net reads the raw command, and again with continuation lines
+	// joined, and errs toward denying. Each condition below may hold on any
+	// line of the command: a path to gh and a gh group word; a path to git
+	// and a push word; a change to how names are found (PATH=, zsh
+	// path=(...), hash, command -p) or, through env, a way to clear the
+	// environment or move the search (the word env and a dash word holding i
+	// or P or a lone -, -u PATH, exec -c), together with gh, or with git and
 	// env clearing or a way to skip the hooks.
 	pathGh   = regexp.MustCompile(`[^[:space:]<>'"]*/gh['"]?([[:space:]\\;)]|$)`)
 	ghGroup  = regexp.MustCompile(`(^|[^[:alnum:]_-])(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`)
@@ -172,7 +172,7 @@ var (
 	hookSkip = regexp.MustCompile(`(?i)--no-veri|hookspath|send-pack|http-push|GIT_CONFIG_(COUNT|KEY|VALUE|PARAMETERS)`)
 	pathSet  = regexp.MustCompile(`(^|[^[:alnum:]_])PATH\+?=|(^|[^[:alnum:]_])path(\+?=\(|\[[^]]*\]=)|(^|[^[:alnum:]_.-])hash[[:space:]]+(-p[[:space:]]+[^[:space:]]+[[:space:]]+)?(gh|git)([=[:space:];]|$)|(^|[^[:alnum:]_.-])command[[:space:]]+(-[[:alpha:]]*[[:space:]]+)*-[[:alpha:]]*p`)
 	envWord  = regexp.MustCompile("(^|[^[:alnum:]_-])['\"]?([^[:space:]<>'\"]*/)?env['\"]?([[:space:])`]|$)")
-	envFlag  = regexp.MustCompile(`(^|[[:space:]'"])(-([^-[:space:]'"][^[:space:]'"]*)?[iP][^[:space:]'"]*|-|--ig[^[:space:]'"]*)(['"[:space:]]|$)`)
+	envFlag  = regexp.MustCompile(`(^|[[:space:]'"=])(-([^-[:space:]'"][^[:space:]'"]*)?[iP][^[:space:]'"]*|-|--ig[^[:space:]'"]*)(['"[:space:]]|$)`)
 	unsetPth = regexp.MustCompile(`(-[[:alpha:]]*u|--unset)['"]?[[:space:]=]*['"]?PATH([^[:alnum:]_]|$)|exec[[:space:]]+-[[:alpha:]]*c`)
 	ghCall   = regexp.MustCompile(`(^|[^[:alnum:]_.-])['"]?gh['"]?[[:space:]]`)
 	gitCall  = regexp.MustCompile(`(^|[^[:alnum:]_.-])['"]?git['"]?[[:space:]]`)

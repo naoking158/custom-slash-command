@@ -43,15 +43,15 @@
 # This hook itself:
 #   - checks Notion MCP writes for the same leaks (without the git-tracked
 #     test);
-#   - denies, reading the raw line (continuation lines joined) and erring
-#     toward denying, the ways a call may skip the shims: a line with a path
-#     ending in /gh and a gh group word (pr, api, issue, release, gist,
-#     label); a line with a path ending in /git and push, send-pack or
-#     http-push; and a line that changes how names are found (PATH=, also
-#     inside quotes; zsh path=(...); hash; command -p) or may clear the
-#     environment or move the search through env (the word env with a flag
-#     holding i or P, or a lone -, anywhere on the line; -u PATH; exec -c)
-#     and runs gh, or runs git with that or a way to skip the hooks
+#   - denies, reading the raw call (and again with continuation lines
+#     joined) and erring toward denying, the ways a call may skip the shims;
+#     each part may be on any line of the call: a path ending in /gh and a gh
+#     group word (pr, api, issue, release, gist, label); a path ending in
+#     /git and push, send-pack or http-push; and a change to how names are
+#     found (PATH=, also inside quotes; zsh path=(...); hash; command -p) or
+#     a way to clear the environment or move the search through env (the
+#     word env with a flag holding i or P, or a lone -; -u PATH; exec -c)
+#     with gh, or with git and that or a way to skip the hooks
 #     (--no-verify, core.hooksPath, send-pack, http-push, GIT_CONFIG_*).
 #     Text that only mentions these (a body saying "set PATH=/x",
 #     `ls ~/.config/gh && gh pr list`, `env | grep -i proxy && git push`) is
