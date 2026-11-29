@@ -2,7 +2,8 @@
 # git shim — put first on PATH by session-start-guard.sh (Claude Code) and by
 # install.sh (Antigravity). bin/my-toolkit judges the call (the push options
 # that force, delete or skip the hooks, read after aliases) and runs the real
-# git, the next one on PATH, with core.hooksPath set to the guard's hooks
+# git, the first one on PATH that is no checkout's shim (any script that
+# hands the call to `git-shim "$0"`), with core.hooksPath set to the guard's hooks
 # directory after the call's own -c options, so that the guard's pre-push and
 # commit-msg run. Without a binary for this machine nothing can be judged: a
 # push or a commit is stopped and the rest runs. See
@@ -24,7 +25,7 @@ real=""
 IFS=: read -ra dirs <<<"$PATH"
 for d in "${dirs[@]}"; do
   [ -n "$d" ] && [ -x "$d/git" ] && [ ! -d "$d/git" ] || continue
-  [ "$(readlink -f "$d/git" 2>/dev/null)" = "$src" ] && continue
+  head -c 4096 "$d/git" 2>/dev/null | grep -qF 'git-shim "$0"' && continue
   real="$d/git"
   break
 done

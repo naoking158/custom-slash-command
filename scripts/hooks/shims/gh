@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # gh shim — put first on PATH by session-start-guard.sh (Claude Code) and by
 # install.sh (Antigravity). bin/my-toolkit judges the call with the arguments,
-# environment and directory gh really gets, then runs the real gh, the next
-# one on PATH. Without a binary for this machine nothing can be judged, and
-# the call is stopped. See scripts/hooks/outbound-guard.sh for the rules.
+# environment and directory gh really gets, then runs the real gh, the first
+# one on PATH that is no checkout's shim. Without a binary for this machine
+# nothing can be judged, and the call is stopped. See
+# scripts/hooks/outbound-guard.sh for the rules.
 set -u
 src="$(readlink -f "$0" 2>/dev/null)" || src="$0"
 case "${OSTYPE:-}" in darwin*) os=darwin ;; linux*) os=linux ;; *) os=unknown ;; esac
