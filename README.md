@@ -5,9 +5,9 @@ with a diff review screen, an independent verifier agent, adversarial and
 trail-audit agents, code-reading skills (how / why / blast-radius), skills
 for before (sharpen / architect) and after (babysit / interrogate) a change,
 a generator and upkeep pass for app verification skills, an outbound guard
-(git and gh shims and git hooks) for pushes and outbound text, PdM skills, a session-knowledge loop
-(learn / retro / eval-skill), working principles, and path-triggered
-language rules.
+(git and gh shims and git hooks) for pushes and outbound text, PdM skills,
+a session-knowledge loop (learn / retro / eval-skill), working principles,
+and path-triggered language rules.
 The same repository also loads in Google Antigravity as a plugin (see
 [Antigravity](#antigravity)).
 
@@ -341,7 +341,8 @@ otherwise.
   a session gets, a push to a work branch must land, and a push to `main`, a
   commit message and a PR body citing `docs/reviews/` must be denied. A
   failure names what is missing (the binary, a shim, the hooks, or
-  `install.sh` not run for Antigravity).
+  `install.sh` not run for Antigravity). It checks the scripts of the
+  checkout it runs from, not whether Claude Code has the plugin enabled.
 - `orca/bin/start-goal [--name <name>] [--profile <profile>] <repo> "<goal>"`: creates an Orca
   worktree of `<repo>` from origin's default branch, adds the deny rules of
   `orca/settings/goal.deny.json` to its `.claude/settings.local.json` (the

@@ -36,6 +36,10 @@
 # directory and log in $MY_TOOLKIT_DATA (default ~/.claude/my-toolkit) are the
 # real ones, as in a session. Each failure names what is missing.
 #
+# The scripts checked are this checkout's. Whether Claude Code has this
+# toolkit's plugin installed and enabled, so that it runs these hooks, is not
+# checked; Antigravity's links must point at this checkout.
+#
 # Usage: orca/bin/doctor [-h|--help]
 # Dependencies: bash, jq, git, and those of the guard.
 set -u
@@ -213,7 +217,9 @@ probe_guard() {
   fi
 
   : >"$PROBE_DIR/gh.log"
-  if ! probe "$prelude" "$repo" "gh pr create --draft --title doctor --body ok" || [ ! -s "$PROBE_DIR/gh.log" ]; then
+  if probe "$prelude" "$repo" "gh pr create --draft --title doctor --body ok" && [ -s "$PROBE_DIR/gh.log" ]; then
+    ok "$label: a clean gh pr create --draft reaches gh"
+  else
     ng "$code" "$label: a clean gh pr create --draft did not reach gh: $(out_line)"
   fi
   : >"$PROBE_DIR/gh.log"
@@ -255,14 +261,15 @@ check_claude() {
 }
 
 check_antigravity() {
-  local repo n reason
+  local repo n reason target
   if ! command -v agy >/dev/null 2>&1 && [ ! -d "$AGY_HOME" ]; then
     skip "Antigravity: not installed"
     return
   fi
   for n in git gh; do
-    if [ "$(readlink "$AGY_BIN/$n")" != "$HOOKS_DIR/shims/$n" ]; then
-      ng 7 "Antigravity: $AGY_BIN/$n is not a link to $HOOKS_DIR/shims/$n; run scripts/install.sh from this checkout"
+    target="$(readlink "$AGY_BIN/$n")"
+    if [ "$target" != "$HOOKS_DIR/shims/$n" ]; then
+      ng 7 "Antigravity: $AGY_BIN/$n links to ${target:-nothing}, not $HOOKS_DIR/shims/$n; run the doctor of the checkout scripts/install.sh was run from, or run scripts/install.sh"
       return
     fi
   done

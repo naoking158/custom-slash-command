@@ -198,12 +198,48 @@ SH
   [[ "$output" == *"Claude Code: git does not run the guard's hooks"* ]]
 }
 
+# skipping_git_shim — make the tree's git shim run the next git on PATH with
+# the hooks turned off, as a shim that lost its judgement would.
+skipping_git_shim() {
+  fake_bin "$TREE/scripts/hooks/shims/git.skip" <<'SH'
+#!/bin/bash
+self="$(cd "$(dirname "$0")" && pwd)"
+IFS=:
+for d in $PATH; do
+  [ "$d" = "$self" ] && continue
+  [ -x "$d/git" ] && exec "$d/git" -c core.hooksPath=/dev/null "$@"
+done
+exit 127
+SH
+  mv -f "$TREE/scripts/hooks/shims/git.skip" "$TREE/scripts/hooks/shims/git"
+}
+
+@test "a git shim that skips the guard's hooks: exit 6, the push to main named" {
+  fake_orca "$reachable"
+  make_tree
+  skipping_git_shim
+  run "$TREE/orca/bin/doctor"
+  [ "$status" -eq 6 ]
+  [[ "$output" == *"Claude Code: a push to main was not denied"* ]]
+  [[ "$output" == *"Claude Code: a commit message citing docs/reviews/ was not denied"* ]]
+}
+
+@test "Antigravity whose git shim skips the guard's hooks: NG for Antigravity too" {
+  fake_orca "$reachable"
+  make_tree
+  skipping_git_shim
+  install_antigravity "$TREE"
+  run "$TREE/orca/bin/doctor"
+  [ "$status" -eq 6 ]
+  [[ "$output" == *"Antigravity: git does not run the guard's hooks"* ]]
+}
+
 @test "Antigravity present without the shims linked: exit 7, install.sh named" {
   fake_orca "$reachable"
   mkdir -p "$HOME/.gemini/antigravity-cli"
   run bash "$DOCTOR"
   [ "$status" -eq 7 ]
-  [[ "$output" == *"Antigravity:"*"is not a link to"*"run scripts/install.sh"* ]]
+  [[ "$output" == *"Antigravity:"*"links to nothing"*"run scripts/install.sh"* ]]
 }
 
 @test "Antigravity without the sandbox read rules: exit 7" {
