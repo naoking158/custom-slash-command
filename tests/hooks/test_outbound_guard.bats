@@ -8,6 +8,8 @@
 #   - Under the system bash (3.2 on macOS) the launcher hands the payload to
 #     the binary, which reads the files the command sends.
 
+load ../test_env
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   GUARD="$REPO_ROOT/scripts/hooks/outbound-guard.sh"

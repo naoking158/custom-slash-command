@@ -4,6 +4,9 @@
 # Contract under test:
 #   - Every test of the fixture gets the same ok / not ok as under bats.
 #   - The summary counts every test, and the exit status is 1 when one fails.
+#   - Test paths follow TMPDIR as under bats, also when it ends in /.
+
+load ../test_env
 
 bats_require_minimum_version 1.5.0
 
@@ -37,6 +40,14 @@ verdicts() {
   cp "$BATS_TEST_DIRNAME/fixtures/exits-early.bats.txt" "$BATS_TEST_TMPDIR/exits-early.bats"
   run -1 "$RUNNER" "$BATS_TEST_TMPDIR/exits-early.bats"
   [[ "$output" == *"hold 2 tests but 0 reported"* ]]
+}
+
+@test "a TMPDIR ending in / gives the test paths bats gives, without //" {
+  mkdir "$BATS_TEST_TMPDIR/tmp"
+  printf '@test "t" {\n  echo "$BATS_TEST_TMPDIR" >"$OUT"\n}\n' >"$BATS_TEST_TMPDIR/paths.bats"
+  OUT="$BATS_TEST_TMPDIR/out" TMPDIR="$BATS_TEST_TMPDIR/tmp/" run -0 "$RUNNER" "$BATS_TEST_TMPDIR/paths.bats"
+  [[ "$(cat "$BATS_TEST_TMPDIR/out")" == "$BATS_TEST_TMPDIR/tmp/parallel-bats."* ]]
+  [[ "$(cat "$BATS_TEST_TMPDIR/out")" != *//* ]]
 }
 
 @test "bad -j exits 2" {

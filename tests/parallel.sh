@@ -38,7 +38,8 @@ for arg in "$@"; do
 done
 [ ${#files[@]} -gt 0 ] || { echo "parallel.sh: no .bats files" >&2; exit 2; }
 
-BATS_SUITE_TMPDIR="$(mktemp -d "${TMPDIR:-/tmp}/parallel-bats.XXXXXX")"
+tmpdir="${TMPDIR:-/tmp}"
+BATS_SUITE_TMPDIR="$(mktemp -d "${tmpdir%/}/parallel-bats.XXXXXX")"
 export BATS_SUITE_TMPDIR
 trap 'rm -rf "$BATS_SUITE_TMPDIR"' EXIT
 if [ -n "${TEST_BASH:-}" ]; then

@@ -8,6 +8,8 @@
 #     queued with the conversation as its session, once per conversation.
 #   - The hook prints {"decision":""} and exits 0, even on unreadable input.
 
+load ../test_env
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   HOOK="$REPO_ROOT/scripts/hooks/antigravity-stop.sh"

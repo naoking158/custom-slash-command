@@ -8,6 +8,8 @@
 #   - Without --report-dir the path is docs/reviews/<type>/<id>, every time,
 #     except that a delta review gets its own name.
 
+load ../test_env
+
 bats_require_minimum_version 1.5.0
 
 setup() {

@@ -8,6 +8,8 @@
 #     skills/*/scripts/ and tests/*.sh is executable and starts with
 #     #!/usr/bin/env bash.
 
+load ../test_env
+
 @test "every script with a #! line is executable and runs bash through env" {
   local REPO_ROOT f first bad=""
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"

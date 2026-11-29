@@ -4,6 +4,7 @@
 # Each test redirects HOME to a temp dir so the user's real ~/.claude is
 # untouched.
 
+load ../test_env
 load ../fake_bin
 
 setup() {
@@ -14,7 +15,6 @@ setup() {
 
   TMP="$BATS_TEST_TMPDIR"
   export HOME="$TMP"
-  unset MY_ORCA_PROFILE MY_TOOLKIT_DATA
   FAKE_BIN="$TMP/bin"
   mkdir -p "$FAKE_BIN"
   export PATH="$FAKE_BIN:$(path_without_orca)"

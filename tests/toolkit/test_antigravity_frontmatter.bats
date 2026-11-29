@@ -17,6 +17,8 @@
 #     frontmatter lacks paths).
 #   - rules/antigravity.md is an always-on rule for Antigravity.
 
+load ../test_env
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
 }

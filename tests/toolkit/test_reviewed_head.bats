@@ -7,6 +7,8 @@
 # shares no file with the PR. A commit added after the last review is not, and
 # neither is a head that any of its reviews did not pass.
 
+load ../test_env
+
 bats_require_minimum_version 1.5.0
 
 setup() {

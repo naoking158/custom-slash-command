@@ -8,6 +8,7 @@
 #   - Every run the commit triggered counts, including one that registers
 #     late; runs of other events (schedule ...) on the same commit do not.
 
+load ../test_env
 load ../fake_bin
 
 setup() {

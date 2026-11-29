@@ -11,6 +11,7 @@
 #     Code session, 7 not for Antigravity. Every check still runs and is
 #     reported, and a guard failure names what is missing.
 
+load ../test_env
 load ../fake_bin
 
 setup() {

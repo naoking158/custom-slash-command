@@ -10,6 +10,8 @@
 #     skipped.
 #   - A file in neither format exits 2.
 
+load ../test_env
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   DIGEST="$REPO_ROOT/skills/retro/scripts/transcript-digest.sh"

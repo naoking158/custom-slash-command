@@ -13,6 +13,8 @@
 #     change, and exits 2
 #     on an invalid ref or outside a repository.
 
+load ../test_env
+
 bats_require_minimum_version 1.5.0
 
 setup() {

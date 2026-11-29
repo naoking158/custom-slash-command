@@ -8,6 +8,8 @@
 #     look like user corrections (JP/EN markers), and NEVER exits non-zero.
 #   - Both honor $MY_TOOLKIT_DATA and stay silent on stdout.
 
+load ../test_env
+
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   SESSION_END="$REPO_ROOT/scripts/hooks/session-end.sh"

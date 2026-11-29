@@ -5,6 +5,8 @@
 # CLAUDE_SKILL_DIR) > ~/.claude/skills/my symlink > failure (exit 1, empty).
 # Falling back to $PWD is forbidden in all cases.
 
+load ../test_env
+
 setup() {
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
@@ -18,8 +20,6 @@ setup() {
   FAKE_REPO="$TMP/fake-toolkit"
   mkdir -p "$FAKE_REPO/.claude-plugin" "$FAKE_REPO/skills/retro"
   echo '{"name":"my"}' > "$FAKE_REPO/.claude-plugin/plugin.json"
-
-  unset CLAUDE_TOOLKIT_REPO CLAUDE_PLUGIN_ROOT CLAUDE_SKILL_DIR || true
 }
 
 resolved() { bash "$TOOLKIT_LIB"; }

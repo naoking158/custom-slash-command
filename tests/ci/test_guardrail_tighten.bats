@@ -11,6 +11,7 @@
 #     from this repository, HEAD_SHA is its head, the checkout is the base
 #     branch's tip, the head contains it, and CI's tests pass on the head.
 
+load ../test_env
 load ../fake_bin
 
 # The fixture is a repository holding this repository's Go module and

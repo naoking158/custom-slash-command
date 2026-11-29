@@ -10,6 +10,8 @@
 #     and is remembered for a later run whose fetch fails.
 #   - A failed fetch exits 1 and leaves the checkout alone.
 
+load ../test_env
+
 bats_require_minimum_version 1.5.0
 
 setup() {
