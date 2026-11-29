@@ -5,9 +5,14 @@
 #   - After it, no GIT_*, GH_*, MY_*, CLAUDE_*, ORCA_* or AGY_* variable is
 #     left, and no PATH entry holds the guard's git or gh shim, linked or not;
 #     the other PATH entries stay in order.
+#   - What setup_file exports reaches every test of the file.
 #   - Every bats file under tests/ loads it.
 
 load ../test_env
+
+setup_file() {
+  export MY_TOOLKIT_DATA="$BATS_FILE_TMPDIR/data"
+}
 
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
@@ -19,13 +24,17 @@ setup() {
   ln -s "$REPO_ROOT/scripts/hooks/shims/gh" "$TMP/agy-bin/gh"
   printf '#!/bin/sh\necho other\n' >"$TMP/other/git"
   chmod +x "$TMP/other/git"
-  run env PATH="$REPO_ROOT/scripts/hooks/shims:$TMP/agy-bin:$TMP/other:$PATH" \
+  run env -u TEST_ENV_CLEARED PATH="$REPO_ROOT/scripts/hooks/shims:$TMP/agy-bin:$TMP/other:$PATH" \
     GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0="$TMP/hooks" \
     GH_REPO=me/x MY_TOOLKIT_DATA="$TMP/data" CLAUDE_ENV_FILE="$TMP/env" ORCA_TERMINAL_HANDLE=t AGY_BIN="$TMP/agy-bin" \
     bash -c '. "$1/tests/test_env.bash"; env | grep -E "^(GIT|GH|MY|CLAUDE|ORCA|AGY)_" ; echo "PATH=$PATH"' _ "$REPO_ROOT"
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 1 ]
   [ "${lines[0]}" = "PATH=$TMP/other:$PATH" ]
+}
+
+@test "a variable setup_file exports stays in the test" {
+  [ "$MY_TOOLKIT_DATA" = "$BATS_FILE_TMPDIR/data" ]
 }
 
 @test "every bats file loads it" {

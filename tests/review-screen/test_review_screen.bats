@@ -1,10 +1,10 @@
 #!/usr/bin/env bats
 # Unit tests for the diff review screen scripts — Spec §9.
 
-# `run --separate-stderr` is needed to assert on the exit-3/exit-4 violation
-# lines without stdout's success line getting mixed in.
 load ../test_env
 
+# `run --separate-stderr` is needed to assert on the exit-3/exit-4 violation
+# lines without stdout's success line getting mixed in.
 bats_require_minimum_version 1.5.0
 
 setup() {

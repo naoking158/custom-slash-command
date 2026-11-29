@@ -9,9 +9,12 @@
 #   - every PATH entry holding the outbound guard's git or gh shim, which
 #     would judge a fixture's push to its default branch.
 # A test of the guard names the shims and hooks it runs itself.
+# Clears once per file run: bats sources the file again for each test, and
+# what setup_file exports stays.
 
 # test_env_clear — remove those variables and PATH entries.
 test_env_clear() {
+  [ -z "${BATS_FILE_TMPDIR:-}" ] || [ "${TEST_ENV_CLEARED:-}" != "$BATS_FILE_TMPDIR" ] || return 0
   local name dir kept="" cmd
   for name in $(compgen -e); do
     case "$name" in
@@ -28,6 +31,7 @@ test_env_clear() {
   done
   PATH="$kept"
   export PATH
+  [ -z "${BATS_FILE_TMPDIR:-}" ] || export TEST_ENV_CLEARED="$BATS_FILE_TMPDIR"
 }
 
 test_env_clear
