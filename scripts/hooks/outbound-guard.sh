@@ -43,15 +43,18 @@
 # This hook itself:
 #   - checks Notion MCP writes for the same leaks (without the git-tracked
 #     test);
-#   - denies, reading the raw line and erring toward denying, the ways a call
-#     may skip the shims: a gh named by a path (…/gh pr|api|issue|release|
-#     gist|label); a git named by a path on a line that pushes (push,
-#     send-pack, http-push); and a line that sets PATH (PATH=, also inside
-#     quotes) or clears the environment (env -i, env -, env -u PATH,
+#   - denies, reading the raw line (continuation lines joined) and erring
+#     toward denying, the ways a call may skip the shims: a line with a path
+#     ending in /gh and a gh group word (pr, api, issue, release, gist,
+#     label); a line with a path ending in /git and push, send-pack or
+#     http-push; and a line that changes how names are found (PATH=, also
+#     inside quotes; zsh path=(...); hash; command -p) or clears the
+#     environment (env -i / -P / - / -u PATH, with any options between;
 #     exec -c) and runs gh, or runs git with env clearing or a way to skip
 #     the hooks (--no-verify, core.hooksPath, send-pack, http-push,
 #     GIT_CONFIG_*). Text that only mentions these (a body saying
-#     "set PATH=/x") is denied too: split such a call;
+#     "set PATH=/x", `ls ~/.config/gh && gh pr list`) is denied too: split
+#     such a call, or pass the body with --body-file;
 #   - asks before `git push --tags` (a shim or hook cannot ask);
 #   - denies a Bash call that looks outbound (git push, gh pr / api / issue /
 #     release / gist / label) in a session whose shims and hooks are not on:
@@ -61,10 +64,11 @@
 #
 # Not stopped: a gh started through a path the line does not show ("$G" pr
 # merge with G a path, $(command -v -a gh | tail -1), a PATH set by a script
-# the line runs); a git started that way that also skips the hooks
-# (--no-verify, -c core.hooksPath=), or under Antigravity, where the hooks
-# come only through the shim, any git push started that way; sudo; and a
-# program that talks to GitHub itself.
+# the line runs); a git started that way, or through git's own programs
+# ("$(git --exec-path)"/git-push), that also skips the hooks (--no-verify,
+# -c core.hooksPath=), or under Antigravity, where the hooks come only
+# through the shim, any git push started that way; sudo; and a program that
+# talks to GitHub itself (gh extensions, gh auth token with curl).
 #
 # Autonomy modes. A repository is in `strict` mode unless the machine-local
 # config ($MY_AUTONOMY_CONF, default ~/.claude/my-toolkit/autonomy.conf) has a

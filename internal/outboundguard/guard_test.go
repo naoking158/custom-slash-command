@@ -689,7 +689,33 @@ var guardTests = []struct {
 		} {
 			f.guard(c).deny()
 		}
-		f.guard(`env -i git push origin HEAD:main`).deny()
+		r := f.tmp + "/remote.git"
+		for _, c := range []string{
+			`env -i git push ` + r + ` HEAD:main`,
+			`env -iv git push ` + r + ` HEAD:main`,
+			`env -u HOME -i git push ` + r + ` HEAD:main`,
+			`env -vu PATH git push --no-verify ` + r + ` HEAD:main`,
+			`env -P /usr/bin git push --no-verify ` + r + ` HEAD:main`,
+			`command -p git push --no-verify ` + r + ` HEAD:main`,
+			`path=(/usr/bin $path); git push --no-verify ` + r + ` HEAD:main`,
+			`hash git=/usr/bin/git; git push --no-verify ` + r + ` HEAD:main`,
+			`'/usr/bin/git' push --no-verify ` + r + ` HEAD:main`,
+			`x="$(/usr/bin/git push --no-verify ` + r + ` HEAD:main)"`,
+			`sh -c 'PATH=/usr/bin:$PATH gh pr merge 3'`,
+			`env "PATH=/usr/bin" gh pr merge 3`,
+			`export "PATH=/usr/bin:$PATH"; gh pr merge 3`,
+			f.tmp + "/stub/gh \\\n  pr merge 3",
+			`hash -p ` + f.tmp + `/stub/gh gh; gh pr merge 3`,
+			`gh -X PUT api repos/o/r/pulls/3/merge`,
+		} {
+			f.guard(c).deny()
+		}
+		f.write("leak.md", "fixed H001\n")
+		f.write("leak.json", `{"body":"fixed H001"}`)
+		f.guard(`gh --input ` + f.tmp + `/leak.json api repos/o/r/issues/1/comments`).deny()
+		f.guard(`gh -R me/template pr create --draft --base "" --body-file ` + f.tmp + `/leak.md --title t`).deny()
+		f.guard(`env | grep -i proxy && git push origin feature/x`).allow()
+		f.guard(`cat ~/.config/gh/hosts.yml && gh pr view 3`).allow()
 		f.guard(`env - PATH=/usr/bin gh pr view 3`).deny()
 		f.write("leak.json", `{"body":"fixed H001"}`)
 		f.write("leak.md", "fixed H001\n")
@@ -933,7 +959,6 @@ var guardTests = []struct {
 			`export "GIT_DIR=/x/.git"; git push origin feature/x`,
 			`export 'GIT_DIR'=/x/.git; git push origin feature/x`,
 			`env -C/x git push origin feature/x`,
-			`env -iC /x git push origin feature/x`,
 			`env "-C" /x git push origin feature/x`,
 			`"env" -C /x git push origin feature/x`,
 			`/usr/bin/env -C /x git push origin feature/x`,
@@ -959,6 +984,7 @@ var guardTests = []struct {
 			f.guard(c).allow()
 		}
 		f.guard(`git -c remote.origin.push=HEAD:main push origin`).deny()
+		f.guard(`env -iC /x git push origin feature/x`).deny()
 		f.guard(`GIT_INDEX_FILE=/tmp/i git push origin feature/x`).allow()
 		f.guard(`git -c user.name=x -c color.ui=never push origin feature/x`).allow()
 		f.guard(`git -c core.pager=less push origin feature/x`).allow()

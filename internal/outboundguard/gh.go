@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -95,9 +96,10 @@ var ghGroups = map[string]bool{"pr": true, "issue": true, "release": true, "gist
 // an empty word is skipped; a flag written --name or -x without a value is
 // taken to take the next word unless it is a boolean flag gh has there
 // (--help, -h, --version); any other flag takes only its own word. gh reads
-// the flags written before the command as the command's own. Arguments whose
-// first command word is not one of ghGroups (api among them) are left as
-// they are.
+// the flags written before the command as the command's own. For api, the
+// one command without subcommands the guard judges, only api is put first;
+// arguments whose first command word is neither api nor one of ghGroups are
+// left as they are.
 func commandFirst(args []string) []string {
 	var cmds []int
 	for i := 0; i < len(args) && len(cmds) < 2; i++ {
@@ -115,12 +117,17 @@ func commandFirst(args []string) []string {
 			cmds = append(cmds, i)
 		}
 	}
-	if len(cmds) < 2 || !ghGroups[args[cmds[0]]] || (cmds[0] == 0 && cmds[1] == 1) {
+	if len(cmds) > 0 && args[cmds[0]] == "api" {
+		cmds = cmds[:1]
+	} else if len(cmds) < 2 || !ghGroups[args[cmds[0]]] {
 		return args
 	}
-	out := []string{args[cmds[0]], args[cmds[1]]}
+	var out []string
+	for _, i := range cmds {
+		out = append(out, args[i])
+	}
 	for i, a := range args {
-		if i != cmds[0] && i != cmds[1] && a != "" {
+		if !slices.Contains(cmds, i) {
 			out = append(out, a)
 		}
 	}

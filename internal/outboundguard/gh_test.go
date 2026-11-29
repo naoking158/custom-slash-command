@@ -12,7 +12,7 @@ func TestCommandFirst(t *testing.T) {
 		{[]string{"-R", "o/r", "pr", "merge", "3"}, []string{"pr", "merge", "-R", "o/r", "3"}},
 		{[]string{"pr", "--squash=true", "merge", "3"}, []string{"pr", "merge", "--squash=true", "3"}},
 		{[]string{"pr", "-sd", "merge", "3"}, []string{"pr", "merge", "-sd", "3"}},
-		{[]string{"", "pr", "merge", "3"}, []string{"pr", "merge", "3"}},
+		{[]string{"", "pr", "merge", "3"}, []string{"pr", "merge", "", "3"}},
 		{[]string{"pr", "--squash", "merge", "3"}, []string{"pr", "3", "--squash", "merge"}},
 		{[]string{"pr", "--help", "merge"}, []string{"pr", "merge", "--help"}},
 		{[]string{"api", "--silent", "--input", "body.json", "repos/o/r/issues/1/comments"}, []string{"api", "--silent", "--input", "body.json", "repos/o/r/issues/1/comments"}},
