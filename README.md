@@ -143,13 +143,53 @@ automatically when matching files are read — no invocation needed.
 
 | Event | Script | Purpose |
 |-------|--------|---------|
-| `PreToolUse` | `outbound-guard.sh` | Denies force-pushes and pushes to the default branch; in strict repos also non-draft PRs, marking a PR ready and merging; blocks local paths, review IDs and untracked `docs/` paths in commit messages, PR/issue text, `gh api` writes (fields, piped bodies and `--input` files) and Notion writes |
+| `SessionStart` | `session-start-guard.sh` | Turns on the outbound guard for the session's Bash commands (see [Outbound guard](#outbound-guard)) |
+| `PreToolUse` | `outbound-guard.sh` | The outbound guard's check before a call runs (see [Outbound guard](#outbound-guard)), and the leak check of Notion writes |
 | `SessionEnd` | `session-end.sh` | Appends a session index for `/my:retro` |
 | `UserPromptSubmit` | `prompt-capture.sh` | Queues corrections for `/my:retro` |
 
 These are Claude Code hooks (`hooks/hooks.json`). Antigravity reads the root
 `hooks.json` instead, which runs `outbound-guard.sh` on `run_command` through
 `antigravity-guard.sh`.
+
+### Outbound guard
+
+The guard judges `git` and `gh` where they run, with the arguments,
+environment and directory they really get, so variables in their arguments,
+`eval`, aliases and `GIT_DIR` do not hide what they do:
+
+- A `gh` shim first on PATH keeps PRs drafts and unmerged in strict
+  repositories ([Autonomy modes](#autonomy-modes)), denies adding the
+  `human-approved` label, and blocks local paths, review IDs and untracked
+  `docs/` paths in PR/issue text, release notes, gists and `gh api` writes,
+  reading body files and standard input when the command runs.
+- A `git` shim denies force, delete, mirror and `--no-verify` pushes, and
+  gives git the guard's hooks (`core.hooksPath`, made read-only in
+  `~/.claude/my-toolkit/git-hooks`). Its `pre-push` denies what a push really
+  sends to the default branch, a rewound or deleted branch, and commit
+  messages with the leaks above; its `commit-msg` checks the message. The
+  repository's own hooks still run after them.
+- The `PreToolUse` hook asks before `git push --tags`, and denies a call that
+  may skip the shims: `gh` or `git push` started by a path, or a call that
+  changes `PATH` or clears the environment (`env -i`) and runs `gh`, or `git`
+  with `env -i` or a way to skip the hooks. It reads the call as text and
+  errs toward denying, so a call that only mentions these (a PR body saying
+  `PATH=/x`) is denied too: split the call, or pass the body with
+  `--body-file`.
+
+Not stopped: a `gh` started through a path the call does not show
+(`"$G" pr merge`); such a `git` that also skips the hooks (`--no-verify`);
+under Antigravity, any `git push` started that way; `sudo`; and programs that
+talk to GitHub directly. The guard catches an agent's mistakes; the server side
+(branch protection) is the boundary.
+
+A denial by a shim or hook exits 1 with `outbound-guard:` and the reason on
+stderr. The guard is on in a Claude Code session started after installing:
+open a new session after `install.sh` or `git pull` (`/reload-plugins` does
+not turn it on). A session where it is
+not on gets every `git push` and `gh pr`/`api`/`issue`/`release`/`gist`/
+`label` call denied. For Antigravity, `install.sh` puts the shims in place
+([Antigravity](#antigravity)).
 
 ## Autonomy modes
 
@@ -190,9 +230,9 @@ off the repository so it never names private repositories.
    }
    ```
 
-   These allows are safe in strict repositories only because
-   `outbound-guard.sh` still denies merges and non-draft PRs there. With the
-   allows at the user level, keep the plugin's hooks enabled.
+   These allows are safe in strict repositories only because the outbound
+   guard still denies merges and non-draft PRs there. With the allows at the
+   user level, keep the plugin's hooks enabled.
 
 3. Give the repository a `verify-<app>` skill (`/my:create-verification-skill`)
    on its default branch, so each task can be verified in the real app.
@@ -228,11 +268,13 @@ The installer creates these symlinks and cleans up symlinks from the old
 | `~/.gemini/config/plugins/my` → `<repo>` | created (Antigravity plugin, referenced in place) |
 | `~/.gemini/config/plugins/my-agents` → `<repo>/antigravity-agents` | created (the agents as Antigravity subagents) |
 | `~/.gemini/antigravity-cli/settings.json` | when Antigravity is present, the allow rules of `orca/settings/agy.permissions.json` added to `permissions.allow` (see [Antigravity](#antigravity)) |
+| `~/.gemini/antigravity-cli/bin/{git,gh}` → `<repo>/scripts/hooks/shims/{git,gh}` | when Antigravity is present: the outbound guard's shims, with `~/.claude/my-toolkit/git-hooks` |
 | `~/.claude/rules/<f>.md` → `<repo>/rules/<f>.md` | created, one per rules file except `AGENTS.md` and `antigravity.md` |
 | `~/.prompts`, `~/.claude/commands`, `~/.claude/agents` | removed if they point into this repo (legacy layout) |
 
-Restart Claude Code (or `/reload-plugins`) and start a new Antigravity
-conversation after installing. After `git pull`, run `install.sh` again: a
+Restart Claude Code and start a new Antigravity conversation after
+installing (`/reload-plugins` loads the skills but does not turn on the
+outbound guard, which a new session does). After `git pull`, run `install.sh` again: a
 new link or rule takes effect only then. Verify with
 `./scripts/install.sh --check`; remove with `--uninstall`. The installer
 never overwrites real files or foreign symlinks (`--force` retargets a stray
@@ -248,7 +290,7 @@ it into `~/.gemini/config/plugins/`.
 |------|----------------|
 | Skills | Load from `skills/`; `rules/antigravity.md` maps the Claude Code terms |
 | `rules/principles.md` | Always on, through `rules/AGENTS.md` |
-| Outbound guard | Root `hooks.json` → `antigravity-guard.sh` on `run_command` and on the input `manage_task` sends to a background command. The guard's `ask` becomes `force_ask`; the Notion write check is not wired |
+| Outbound guard | The shims in `~/.gemini/antigravity-cli/bin`, which Antigravity puts first on its commands' PATH, and the git hooks they give git. Root `hooks.json` → `antigravity-guard.sh` runs the check before a call on `run_command` and on the input `manage_task` sends to a background command; without both shims and the read rules below it denies every command that looks outbound. The guard's `ask` becomes `force_ask`; the Notion write check is not wired |
 | Agents | `agents/` keeps Claude Code tool names and stays hidden from Antigravity (`mainAgent: false`, `subagent: false`). `antigravity-agents/` (installed as the `my-agents` plugin) offers each one as an Antigravity subagent of the same name with Antigravity tool names, whose instructions are the `agents/` file; a step that launches an agent starts it with `invoke_subagent`. When the subagent cannot start, the step runs in the same conversation with the result marked `非隔離`, and diff-reviewer's plan-blind first pass is skipped |
 | `/my:autopilot` | Runs on Antigravity, started by `start-goal` with an `antigravity` implement line |
 | `/my:retro --deep` | `skills/retro/scripts/transcript-digest.sh` reads Antigravity transcripts as well as Claude Code ones |
@@ -260,9 +302,11 @@ Approvals. Antigravity asks before a command it cannot run inside its
 terminal sandbox and before writing outside the workspace, which stops
 unattended work. `install.sh` adds narrow allow rules for ordinary commands
 (git, gh queries, draft PRs, test runners, read-only commands), for
-autopilot's state directory and agy's own conversation folders, and on a nix
-machine for reading the nix store (the sandbox's shell lives there; without it
-every command leaves the sandbox). A hook's `allow` does not approve anything
+autopilot's state directory and agy's own conversation folders, for reading
+this repository and `~/.claude/my-toolkit` (the sandbox's shell skips a shim
+it cannot read and runs the real git or gh), and on a nix machine for reading
+the nix store (the sandbox's shell lives there; without it every command
+leaves the sandbox). A hook's `allow` does not approve anything
 in Antigravity, so these are settings rules. The outbound guard's deny and
 `force_ask` still win over them, and commands outside the rules go to
 Antigravity's own check.
@@ -435,7 +479,7 @@ custom-slash-command/
 ├── agents/                        # reviewer, diff-reviewer, verifier, adversary, trail-auditor
 ├── rules/                         # working principles, linked into ~/.claude/rules/;
 │                                  #   AGENTS.md, antigravity.md for Antigravity only
-├── hooks/hooks.json               # PreToolUse guard, SessionEnd index, UserPromptSubmit capture
+├── hooks/hooks.json               # SessionStart and PreToolUse guard, SessionEnd index, UserPromptSubmit capture
 ├── hooks.json                     # Antigravity: PreToolUse guard on run_command
 ├── orca/                          # bin/doctor, bin/start-goal, lib/profile.sh, profiles/ (work, private), settings/goal.deny.json
 ├── scripts/                       # install.sh, lib/, hooks/, pdm/ (scheduling)
@@ -455,7 +499,7 @@ Design rules the repo follows:
 
 ## Development
 
-The tests come in two parts. The bats suites under `tests/` test the scripts and hooks as processes. The Go tests in `internal/outboundguard/` test the rules of outbound-guard in process; those rules have no bats tests, so a run of bats alone does not check them. The tools (bats, Go, shellcheck) are pinned in `mise.toml`.
+The tests come in two parts. The bats suites under `tests/` test the scripts and hooks as processes. The Go tests in `internal/outboundguard/` test the outbound guard's rules: each case runs a command in bash with the shims and git hooks on, against a bare repository and a stub `gh`; bats alone does not check them. The tools (bats, Go, shellcheck) are pinned in `mise.toml`.
 
 ```bash
 tests/all-parallel.sh       # every test once: bats suites in parallel and go test at the same time
