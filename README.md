@@ -4,10 +4,10 @@ A Claude Code **plugin** for working with autonomous agents: a review skill
 with a diff review screen, an independent verifier agent, adversarial and
 trail-audit agents, code-reading skills (how / why / blast-radius), skills
 for before (sharpen / architect) and after (babysit / interrogate) a change,
-a generator and upkeep pass for app verification skills, a guard hook for
-pushes and outbound text, PdM skills, a session-knowledge loop
-(learn / retro / eval-skill), working principles, and path-triggered
-language rules.
+a generator and upkeep pass for app verification skills, an outbound guard
+(git and gh shims and git hooks) for pushes and outbound text, PdM skills,
+a session-knowledge loop (learn / retro / eval-skill), working principles,
+and path-triggered language rules.
 The same repository also loads in Google Antigravity as a plugin (see
 [Antigravity](#antigravity)).
 
@@ -149,8 +149,9 @@ automatically when matching files are read — no invocation needed.
 | `UserPromptSubmit` | `prompt-capture.sh` | Queues corrections for `/my:retro` |
 
 These are Claude Code hooks (`hooks/hooks.json`). Antigravity reads the root
-`hooks.json` instead, which runs `outbound-guard.sh` on `run_command` through
-`antigravity-guard.sh`.
+`hooks.json` instead, which runs `outbound-guard.sh` through
+`antigravity-guard.sh` on `run_command` and on the input `manage_task` sends
+to a background command.
 
 ### Outbound guard
 
@@ -335,7 +336,13 @@ When `orca` is on PATH, `install.sh` and `--check` confirm that
 otherwise.
 
 - `orca/bin/doctor`: run from an Orca terminal; checks that Orca is reachable
-  and that both guards deny a push to `main`.
+  and that the outbound guard is in effect for Claude Code and, when it is
+  installed, Antigravity. In a throwaway repository with the shims and hooks
+  a session gets, a push to a work branch must land, and a push to `main`, a
+  commit message and a PR body citing `docs/reviews/` must be denied. A
+  failure names what is missing (the binary, a shim, the hooks, or
+  `install.sh` not run for Antigravity). It checks the scripts of the
+  checkout it runs from, not whether Claude Code has the plugin enabled.
 - `orca/bin/start-goal [--name <name>] [--profile <profile>] <repo> "<goal>"`: creates an Orca
   worktree of `<repo>` from origin's default branch, adds the deny rules of
   `orca/settings/goal.deny.json` to its `.claude/settings.local.json` (the
@@ -480,7 +487,7 @@ custom-slash-command/
 ├── rules/                         # working principles, linked into ~/.claude/rules/;
 │                                  #   AGENTS.md, antigravity.md for Antigravity only
 ├── hooks/hooks.json               # SessionStart and PreToolUse guard, SessionEnd index, UserPromptSubmit capture
-├── hooks.json                     # Antigravity: PreToolUse guard on run_command
+├── hooks.json                     # Antigravity: PreToolUse guard on run_command and manage_task
 ├── orca/                          # bin/doctor, bin/start-goal, lib/profile.sh, profiles/ (work, private), settings/goal.deny.json
 ├── scripts/                       # install.sh, lib/, hooks/, pdm/ (scheduling)
 ├── tests/                         # bats: hooks / install / orca / redact / review-screen / toolkit
