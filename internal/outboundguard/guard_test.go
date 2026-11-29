@@ -722,6 +722,14 @@ var guardTests = []struct {
 			`env -u 'FOO' -i git push --no-verify ` + r + ` HEAD:main`,
 			`env "-i" git push ` + r + ` HEAD:main`,
 			`env --ignore git push ` + r + ` HEAD:main`,
+			`env -iS-C/x git push origin feature/x`,
+			`env -P/usr/bin git push --no-verify ` + r + ` HEAD:main`,
+			`env -S-i git push ` + r + ` HEAD:main`,
+			`env -iC` + f.repo + ` git push ` + r + ` HEAD:main`,
+			`env -P` + f.tmp + `/stub gh pr merge 3`,
+			`env -i "git" push ` + r + ` HEAD:main`,
+			`PATH=/usr/bin:$PATH "gh" pr merge 3`,
+			`$(command -v env) -i git push ` + r + ` HEAD:main`,
 			"true # x\\\nenv -i git push --no-verify " + r + " HEAD:main",
 		} {
 			f.guard(c).deny()
@@ -792,6 +800,11 @@ var guardTests = []struct {
 			f.runPayload(map[string]any{"tool_name": "Bash", "cwd": f.repo, "session_id": session,
 				"tool_input": map[string]any{"command": command}})
 			return f.verdict
+		}
+		for _, c := range []string{"gh \\\n  pr merge 3", "true # x\\\ngit push origin main"} {
+			if v := run("unknown", c); v != "deny" {
+				f.t.Fatalf("unrecorded session: %q got %q", c, v)
+			}
 		}
 		if v := run("unknown", "git push origin feature/x"); v != "deny" {
 			f.t.Fatalf("unrecorded session: push got %q", v)
@@ -1046,7 +1059,6 @@ var guardTests = []struct {
 			`echo 'export GIT_DIR=/x/.git' > ./f; . ./f; git push origin feature/x`,
 			`echo 'export GIT_DIR=/x/.git' > ./f; source ./f; git push origin feature/x`,
 			`env -S-C/x git push origin feature/x`,
-			`env -iS-C/x git push origin feature/x`,
 			`env -S'-C /x' git push origin feature/x`,
 			`echo 'GIT_DIR=/x/.git' > ./f; eval "$(cat ./f)"; git push origin feature/x`,
 			`echo 'GIT_DIR=/x/.git' > ./f; export $(cat ./f); git push origin feature/x`,
