@@ -1,32 +1,38 @@
 #!/usr/bin/env bats
-# Tests for the approval-label rule of scripts/hooks/outbound-guard.sh.
+# Tests for the approval-label rule of the gh shim (scripts/hooks/shims/gh),
+# run as a session runs it: each command in bash with the shim first on PATH
+# and a stub gh after it.
 #
 # Contract under test:
 #   - An agent cannot add the label `human-approved` with gh pr / gh issue,
 #     rename a label to it, or write labels through gh api, in any mode.
 #   - Other labels, and commands that only read or mention the label, are
 #     left alone.
-#   - A label the command line does not show (a variable) is denied.
+#   - A label given through a variable or a file is judged by its value.
 
 setup() {
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
-  GUARD="$REPO_ROOT/scripts/hooks/outbound-guard.sh"
+  SHIMS="$REPO_ROOT/scripts/hooks/shims"
   TMP="$BATS_TEST_TMPDIR"
   REPO="$TMP/repo"
   git init -q -b main "$REPO"
   git -C "$REPO" remote add origin git@github.com:me/app.git
   git -C "$REPO" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m init
   git -C "$REPO" checkout -q -b feature/x
-  export MY_AUTONOMY_CONF="$TMP/autonomy.conf"
+  export MY_AUTONOMY_CONF="$TMP/autonomy.conf" MY_TOOLKIT_DATA="$TMP/data"
+  mkdir -p "$TMP/stub" "$MY_TOOLKIT_DATA"
+  printf '#!/bin/sh\ncat >/dev/null 2>&1 || true\n' >"$TMP/stub/gh"
+  chmod +x "$TMP/stub/gh"
 }
 
+# decision_for COMMAND — deny when the shim stopped a gh call COMMAND made,
+# allow otherwise.
 decision_for() {
-  local payload verdict
-  payload="$(jq -cn --arg c "$1" --arg d "$REPO" '{tool_name:"Bash",cwd:$d,tool_input:{command:$c}}')"
-  verdict="$(printf '%s' "$payload" | bash "$GUARD")"
-  [ -n "$verdict" ] || { echo allow; return; }
-  printf '%s' "$verdict" | jq -r '.hookSpecificOutput.permissionDecision'
+  local log="$MY_TOOLKIT_DATA/outbound-guard.log" before
+  before="$(cat "$log" 2>/dev/null)"
+  (cd "$REPO" && PATH="$SHIMS:$TMP/stub:$PATH" bash -c "$1" >/dev/null 2>&1 </dev/null)
+  if [ "$(cat "$log" 2>/dev/null)" != "$before" ]; then echo deny; else echo allow; fi
 }
 
 @test "adding the approval label with gh pr or gh issue is denied" {
@@ -47,7 +53,8 @@ decision_for() {
   done
 }
 
-@test "a label the command line does not show is denied" {
+@test "a label given through a variable or a file is judged by its value" {
+  echo human-approved >"$REPO/label.txt"
   for command in 'L=human-approved; gh pr edit 3 --add-label "$L"' 'gh pr edit 3 --add-label "$(cat label.txt)"'; do
     [ "$(decision_for "$command")" = "deny" ]
   done

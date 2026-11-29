@@ -13,6 +13,13 @@
 # payload at all: it then denies a call that looks outbound (see
 # scripts/lib/guard-deps.sh). The guard's "ask" becomes
 # "force_ask": Antigravity's "ask" is skipped when the user has set "Always Allow".
+# The guard's rules run in the gh and git shims, which install.sh links into
+# $HOME/.gemini/antigravity-cli/bin, the first directory on the PATH of
+# Antigravity's commands. The payload says the shims are on (guard_active)
+# only when both links point at this toolkit's shims and the settings let
+# sandboxed commands read this toolkit and its data directory (a shell skips a
+# shim it cannot read); otherwise the guard denies a command that looks
+# outbound.
 # Dependencies: bash, jq, and those of outbound-guard.sh.
 set -u
 
@@ -30,7 +37,17 @@ if [ -n "$(missing_dep jq)" ]; then
   printf '{"decision":"deny","reason":"%s"}\n' "$(missing_dep_reason jq)"
   exit 0
 fi
-claude_payload="$(printf '%s' "$payload" | jq -c '
+hooks_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+root="$(cd "$hooks_dir/../.." && pwd)"
+active=false
+if [ "$(readlink "$HOME/.gemini/antigravity-cli/bin/git")" = "$hooks_dir/shims/git" ] \
+  && [ "$(readlink "$HOME/.gemini/antigravity-cli/bin/gh")" = "$hooks_dir/shims/gh" ] \
+  && jq -e --arg a "read_file($root)" --arg b "read_file(${MY_TOOLKIT_DATA:-$HOME/.claude/my-toolkit})" \
+    '.permissions.allow as $r | ($r | index($a)) and ($r | index($b))' \
+    "$HOME/.gemini/antigravity-cli/settings.json" >/dev/null 2>&1; then
+  active=true
+fi
+claude_payload="$(printf '%s' "$payload" | jq -c --argjson active "$active" '
   .toolCall as $t
   | (if $t.name == "run_command" then $t.args.CommandLine
      elif $t.name == "manage_task" and $t.args.Action == "send_input" then $t.args.Input
@@ -38,6 +55,7 @@ claude_payload="$(printf '%s' "$payload" | jq -c '
   | select(($command | type) == "string")
   | {tool_name: "Bash",
      cwd: ($t.args.Cwd // .cwd // .workspacePaths[0] // ""),
+     guard_active: $active,
      tool_input: {command: $command}}' 2>/dev/null)"
 [ -n "$claude_payload" ] || allow
 

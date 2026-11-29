@@ -8,7 +8,7 @@
 #     and says why on stderr.
 #   - When GitHub gives no answer, an earlier record stands; a stale or future
 #     one does not count.
-#   - The guard denies a merge in a configured repository that has no record.
+#   - The gh shim denies a merge in a configured repository that has no record.
 
 bats_require_minimum_version 1.5.0
 
@@ -17,7 +17,7 @@ load ../fake_bin
 setup() {
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd)"
   AUTONOMY="$REPO_ROOT/scripts/lib/autonomy.sh"
-  GUARD="$REPO_ROOT/scripts/hooks/outbound-guard.sh"
+  SHIMS="$REPO_ROOT/scripts/hooks/shims"
   TMP="$BATS_TEST_TMPDIR"
   REPO="$TMP/repo"
   git init -q -b main "$REPO"
@@ -118,12 +118,13 @@ record() {
 }
 
 @test "guard: a configured repository without a record cannot merge, and the reason says how to check" {
-  payload="$(jq -cn --arg d "$REPO" '{tool_name:"Bash",cwd:$d,tool_input:{command:"gh pr merge 3 --squash"}}')"
-  run bash "$GUARD" < <(printf '%s' "$payload")
-  [ "$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision')" = "deny" ]
-  [[ "$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecisionReason')" == *"$REPO_ROOT/scripts/lib/autonomy.sh \"$REPO\" "* ]]
+  run --separate-stderr bash -c 'cd "$1" && PATH="$2:$PATH" gh pr merge 3 --squash' _ "$REPO" "$SHIMS"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"$REPO_ROOT/scripts/lib/autonomy.sh \"$REPO\" "* ]]
+  [ ! -e "$GH_LOG" ]
 
   record "$(date +%s)"
-  run bash "$GUARD" < <(printf '%s' "$payload")
-  [ -z "$output" ]
+  run --separate-stderr bash -c 'cd "$1" && PATH="$2:$PATH" gh pr merge 3 --squash' _ "$REPO" "$SHIMS"
+  [ "$status" -eq 0 ]
+  grep -qx 'pr merge 3 --squash' "$GH_LOG"
 }

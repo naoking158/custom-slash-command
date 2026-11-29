@@ -58,26 +58,8 @@ var (
 
 func ghLong(names ...string) []string { return append(names, "repo") }
 
-// ghGrammarOf returns the grammar of the gh command that s starts with
-// (`gh pr new` reads as `gh pr create`, `gh issue new` as `gh issue create`).
-func ghGrammarOf(s string) (grammar, bool) {
-	f := fields(s)
-	if len(f) < 3 || f[0] != "gh" {
-		return grammar{}, false
-	}
-	sub := f[2]
-	if sub == "new" {
-		sub = "create"
-	}
-	g, ok := ghGrammars[f[1]+" "+sub]
-	return g, ok
-}
-
-// word is one word of a command line: its value and where it is written.
-type word struct {
-	text       string
-	start, end int
-}
+// word is one argument of a command.
+type word struct{ text string }
 
 // option is one option given on a command line. name is the short letter or
 // the long name (resolved when the grammar takes prefixes); value is set when
@@ -184,54 +166,4 @@ func (o option) is(names ...string) bool {
 		}
 	}
 	return false
-}
-
-// lineWords splits a held line into words from p, with each word's value as
-// content; redirections (and the word an operator alone points at) are left
-// out.
-func lineWords(s string, p int, h *held) []word {
-	var out []word
-	skipNext := false
-	for {
-		q := skipSpaces(s, p)
-		e := wordEnd(s, q)
-		if e == q {
-			if q < len(s) && s[q] == 0 {
-				p = q + 1
-				continue
-			}
-			return out
-		}
-		p = e
-		raw := s[q:e]
-		if skipNext {
-			skipNext = false
-			continue
-		}
-		if op := redirectPrefix(raw); op > 0 {
-			skipNext = op == len(raw)
-			continue
-		}
-		out = append(out, word{h.put(raw, true), q, e})
-	}
-}
-
-// redirectPrefix returns the length of the redirection operator raw starts
-// with ([n]<, [n]>, &>, with >>, >|, >&, <&, <>, <<<), or 0.
-func redirectPrefix(raw string) int {
-	i := 0
-	for i < len(raw) && isDigit(raw[i]) {
-		i++
-	}
-	if i == 0 && strings.HasPrefix(raw, "&>") {
-		i = 1
-	}
-	if i >= len(raw) || (raw[i] != '<' && raw[i] != '>') {
-		return 0
-	}
-	i++
-	for i < len(raw) && strings.IndexByte("<>|&", raw[i]) >= 0 {
-		i++
-	}
-	return i
 }
