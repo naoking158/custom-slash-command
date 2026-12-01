@@ -43,7 +43,7 @@ strip_orca() {
     BEGIN { block = "^(\\[Orca: |\\[Orca rules update: |\\[Your (SOUL|MEMORY)\\.md |──── From: )" }
     function flush() { printf "%s", buf; buf = "" }
     function keep(line) { buf = buf line "\n" }
-    mode == "mail" { keep($0); if ($0 ~ /^(─)+$/) { buf = ""; mode = "" } ; next }
+    mode == "mail" { if ($0 ~ /^(─)+$/) mode = ""; next }
     mode == "quote" { keep($0); if ($0 == ">>>") { buf = ""; mode = "after" } ; next }
     mode == "after" && index($0, "${ORCA_CLI_COMMAND:-orca}") { next }
     mode == "rules" && ($0 == "" || $0 == "## First run") { keep($0); next }
@@ -55,11 +55,11 @@ strip_orca() {
     mode == "orca" && $0 == "<<<" { keep($0); mode = "quote"; next }
     mode == "doc" && $0 !~ block { next }
     { flush(); mode = "" }
-    /^──── From: / { keep($0); mode = "mail"; next }
+    /^──── From: / { mode = "mail"; next }
     /^\[(Orca rules update: |Your (SOUL|MEMORY)\.md )/ { mode = "doc"; next }
     /^\[Orca: / { mode = /first run/ ? "rules" : "orca"; if (mode == "rules") keep($0); next }
     { print }
-    END { if (mode != "mail") flush() }
+    END { flush() }
   '
 }
 human="$(printf '%s\n' "$prompt" | strip_orca)"
@@ -87,7 +87,7 @@ printf '%s' "$payload" | jq -c --arg human "$human" '{
   session_id: (.session_id // null),
   cwd: (.cwd // null),
   prompt: ((if $human == "" then .prompt // "" else $human end)
-    | if test("^(\\[Orca: |──── From: |<<<\n)") then .[-500:] else .[0:500] end)
+    | if test("^(\\[Orca: |<<<\n)") then .[-500:] else .[0:500] end)
 }' >> "$dir/corrections.jsonl" 2>/dev/null
 
 exit 0
