@@ -8,11 +8,14 @@
 # the strongest signal that a toolkit instruction is missing or wrong;
 # /my:retro clusters this queue into promotion candidates.
 #
-# Orca prepends its own text to the owner's words: `[Orca: ...]` lines with
-# their `<<<`/`>>>` quotes, the `## First run` rules, and `──── From:` mail.
-# Those parts are cut before matching, and only what is left is stored; a
-# prompt that is all Orca text, or an Orca worker dispatch, is not stored.
-# A block whose end cannot be found is kept, since a stored false positive
+# Orca adds its own text around the owner's words: `[Orca: ...]` lines with
+# their `<<<`/`>>>` quotes, the `## First run` rules, `──── From:` mail, and
+# the `[Orca rules update: ...]`, `[Your SOUL.md ...]` and `[Your MEMORY.md
+# ...]` documents. Those parts are cut before matching, and only what is left
+# is stored; a prompt that is all Orca text, or an Orca worker dispatch, is
+# not stored. Mail runs to its closing rule or to the end of the prompt; a
+# document runs to the next Orca block or to the end of the prompt. Any other
+# block whose end cannot be found is kept, since a stored false positive
 # can be dropped by retro but a missed correction cannot be recovered. The
 # `## First run` rules are ASCII `- ` lines that start with a capital letter
 # and end at an `Orca: ` line, a blank line or the next Orca block; any other
@@ -48,11 +51,13 @@ strip_orca() {
     mode == "bullets" && $0 == "" { buf = ""; mode = ""; print; next }
     mode == "bullets" && /^(\[Orca: |──── From: )/ { buf = "" }
     mode == "orca" && $0 == "<<<" { keep($0); mode = "quote"; next }
+    mode == "doc" && !/^(\[Orca|\[Your (SOUL|MEMORY)\.md |──── From: )/ { next }
     { flush(); mode = "" }
     /^──── From: / { keep($0); mode = "mail"; next }
+    /^\[(Orca rules update: |Your (SOUL|MEMORY)\.md )/ { mode = "doc"; next }
     /^\[Orca: / { mode = /first run/ ? "rules" : "orca"; if (mode == "rules") keep($0); next }
     { print }
-    END { flush() }
+    END { if (mode != "mail") flush() }
   '
 }
 human="$(printf '%s\n' "$prompt" | strip_orca)"
