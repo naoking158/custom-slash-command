@@ -220,6 +220,15 @@ orca_soul_update() {
   [ "$(jq -r '.prompt' "$MY_TOOLKIT_DATA/corrections.jsonl")" = "さっきも説明したけど、hotel ではなく authaneko で発行して" ]
 }
 
+@test "prompt-capture: a rules update right after first-run rules ends them" {
+  p="$(printf '%s\n' \
+    "[Orca: you are in your first run until your owner's first message here is handled.]" \
+    '' '## First run' '' "- Don't ask how to check in." '- Work from what they said instead of guessing.'; orca_rules_update)"
+  run bash "$PROMPT_CAPTURE" < <(orca_payload "$p")
+  [ "$status" -eq 0 ]
+  [ ! -e "$MY_TOOLKIT_DATA/corrections.jsonl" ]
+}
+
 @test "prompt-capture: an owner correction followed by Orca text keeps only the owner's words" {
   p="$(printf '%s\n' 'さっきも説明したけど、hotel ではなく authaneko で発行して' ''; orca_rules_update)"
   run bash "$PROMPT_CAPTURE" < <(orca_payload "$p")

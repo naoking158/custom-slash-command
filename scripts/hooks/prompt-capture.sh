@@ -35,10 +35,12 @@ prompt="$(printf '%s' "$payload" | jq -r '.prompt // empty' 2>/dev/null)" || exi
 [ -z "$prompt" ] && exit 0
 
 case "$prompt" in "You are working inside Orca, a multi-agent IDE."*) exit 0 ;; esac
-# strip_orca — print stdin without the blocks Orca prepends. Each block is
-# buffered and printed back when its closing line never comes.
+# strip_orca — print stdin without the blocks Orca adds. Mail and documents
+# run to their end or to the end of input; any other block is buffered and
+# printed back when its closing line never comes.
 strip_orca() {
   awk '
+    BEGIN { block = "^(\\[Orca: |\\[Orca rules update: |\\[Your (SOUL|MEMORY)\\.md |──── From: )" }
     function flush() { printf "%s", buf; buf = "" }
     function keep(line) { buf = buf line "\n" }
     mode == "mail" { keep($0); if ($0 ~ /^(─)+$/) { buf = ""; mode = "" } ; next }
@@ -49,9 +51,9 @@ strip_orca() {
     mode == "bullets" && /^- [A-Z][ -~]*$/ { keep($0); next }
     mode == "bullets" && /^Orca: / { buf = ""; mode = ""; next }
     mode == "bullets" && $0 == "" { buf = ""; mode = ""; print; next }
-    mode == "bullets" && /^(\[Orca: |──── From: )/ { buf = "" }
+    mode == "bullets" && $0 ~ block { buf = "" }
     mode == "orca" && $0 == "<<<" { keep($0); mode = "quote"; next }
-    mode == "doc" && !/^(\[Orca|\[Your (SOUL|MEMORY)\.md |──── From: )/ { next }
+    mode == "doc" && $0 !~ block { next }
     { flush(); mode = "" }
     /^──── From: / { keep($0); mode = "mail"; next }
     /^\[(Orca rules update: |Your (SOUL|MEMORY)\.md )/ { mode = "doc"; next }
