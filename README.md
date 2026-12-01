@@ -120,11 +120,13 @@ Guardrails:
 | `/my:backlog` | Spec/PRD → tickets; approval-gated filing to Notion DB / GitHub Issues | tickets + `{workspace}/docs/backlog/` |
 | `/my:catchup` | Slack + Notion digest since last run (mentions, decisions, meeting action items) | `{workspace}/docs/catchup/` |
 
-`/my:autopilot`, `/my:create-verification-skill`,
+`/my:create-verification-skill`,
 `/my:maintain-verification-skill`, `/my:sharpen`, `/my:architect`,
 `/my:babysit`, `/my:interrogate`, `/my:correct`, `/my:worktree-cleanup`,
 `/my:retro` and `/my:eval-skill` set `disable-model-invocation`:
 the model never starts them on its own, so call them by name.
+`/my:autopilot` can be started by the model, but only when the user or a
+task spec (such as an Orca worker's) names `/my:autopilot` explicitly.
 
 Language rules (`skills/rules-{go,rails,react,typescript}/`) load
 automatically when matching files are read — no invocation needed.
