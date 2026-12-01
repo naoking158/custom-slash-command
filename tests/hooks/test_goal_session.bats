@@ -102,6 +102,7 @@ decision() {
   [ "$(decision "$DENY" "$(mcp_payload mcp__notion-calendar__list "$TMP/wt")")" = none ]
   [ "$(decision "$DENY" "$(mcp_payload mcp__github__get_pr "$TMP/wt")")" = none ]
   [ "$(decision "$DENY" "$(bash_payload 'echo orca slacking' "$TMP/wt")")" = none ]
+  [ "$(decision "$DENY" "$(bash_payload "grep -rn 'orca slack' docs" "$TMP/wt")")" = deny ]
 }
 
 @test "deny: a worktree without the marker gets no decision" {

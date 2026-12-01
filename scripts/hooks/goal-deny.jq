@@ -13,6 +13,9 @@ def goal_deny_prefixes: [.[] | capture("^Bash\\((?<p>.+):\\*\\)$") | .p];
 # sudo, builtin or VAR=value words; by a path ending in its first word; with
 # any run of spaces, and options, between its words; and ending at a space,
 # an operator, a closing bracket, a quote or a redirection.
+# A quote counts as a start so that `bash -c 'orca slack'` is caught; the cost
+# is that a line only quoting the words, such as `grep 'orca slack'` or a
+# commit message naming them, is matched too.
 def goal_deny_runs($line; $prefixes):
   ($line | type) == "string"
   and any($prefixes[]; . as $x | $line | test(
