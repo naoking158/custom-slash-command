@@ -22,7 +22,8 @@
 # Dependencies: bash, jq.
 set -u
 
-rules="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)/orca/settings/goal.deny.json"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+rules="$here/../../orca/settings/goal.deny.json"
 
 deny() {
   jq -cn --arg r "goal-deny: $1" '{decision: "deny", reason: $r}'
@@ -31,10 +32,11 @@ deny() {
 
 command -v jq >/dev/null 2>&1 || { printf '{"decision":"deny","reason":"goal-deny: jq is required"}\n'; exit 0; }
 payload="$(cat)" || deny "cannot read the hook input"
-verdict="$(jq -cn --argjson p "$payload" --slurpfile f "$rules" '
+verdict="$(jq -cn -L "$here" --argjson p "$payload" --slurpfile f "$rules" '
+  include "goal-deny";
   ($f[0].permissions.deny) as $deny
   | [$deny[] | select(startswith("mcp__")) | ltrimstr("mcp__") | ltrimstr("claude_ai_") | ascii_downcase] as $servers
-  | [$deny[] | capture("^Bash\\((?<p>.+):\\*\\)$") | .p] as $prefixes
+  | ($deny | goal_deny_prefixes) as $prefixes
   | $p.toolCall as $t
   | ($t.name // "") as $name
   | (if $name == "call_mcp_tool" then ($t.args.ServerName // "")
@@ -45,8 +47,7 @@ verdict="$(jq -cn --argjson p "$payload" --slurpfile f "$rules" '
      else null end) as $line
   | if $server != null and any($servers[]; . as $s | $server | contains($s)) then
       "the goal session may not use the MCP server " + $server
-    elif ($line | type) == "string"
-      and any($prefixes[]; . as $x | $line | test("(^|[;&|(`\"\u0027\\n])\\s*" + ($x | gsub("(?<c>[.*+?^${}()|\\[\\]\\\\])"; "\\\(.c)") | gsub(" +"; "\\s+")) + "(\\s|$)")) then
+    elif goal_deny_runs($line; $prefixes) then
       "the goal session may not run " + ($prefixes | join(", "))
     else "" end' 2>/dev/null)" || deny "cannot read the hook input or $rules"
 verdict="$(printf '%s' "$verdict" | jq -r .)"
