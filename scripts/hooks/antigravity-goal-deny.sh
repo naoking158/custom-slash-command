@@ -11,9 +11,8 @@
 #     through call_mcp_tool (args.ServerName) or an eager tool
 #     mcp_<server>_<tool>.
 #   - `Bash(<prefix>:*)` denies a run_command line, or input that manage_task
-#     sends to a background command, that runs <prefix> as a command: at the
-#     start, or after `;`, `&`, `|`, `(`, a quote, a backtick, or a newline,
-#     with any run of spaces between its words.
+#     sends to a background command, that runs <prefix> as a command
+#     anywhere in it (goal_deny_runs in goal-deny.jq says where).
 # Antigravity sends {toolCall:{name, args}} and requires {decision, reason} on
 # stdout with exit 0. Anything not denied gets "allow", which hands the call to
 # Antigravity's own permission policy. A payload or rule file it cannot read

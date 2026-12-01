@@ -5,10 +5,11 @@
 #
 # Contract under test:
 #   - autopilot-arm.sh writes my-autopilot-worktree, holding the goal, into the
-#     Git dir of a linked worktree when an Orca-launched session starts
-#     my:autopilot; it never marks a main checkout, a session Orca did not
-#     launch, another skill, or a worktree already marked. When it cannot
-#     write the marker, the Skill call is denied.
+#     Git dir of a linked worktree that Orca made for a worker when
+#     my:autopilot starts there; it never marks a main checkout, a worktree
+#     Orca did not make for a worker, another skill's call, or a worktree
+#     already marked. When it cannot write the marker, the Skill call is
+#     denied.
 #   - goal-deny.sh denies, in a marked worktree only, the tools of the MCP
 #     servers and the Bash commands that orca/settings/goal.deny.json names.
 #   - hooks/hooks.json registers both.
@@ -24,6 +25,15 @@ setup() {
   git -C "$TMP/repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m init
   git -C "$TMP/repo" worktree add -q "$TMP/wt" -b work
   MARKER="$(git -C "$TMP/wt" rev-parse --absolute-git-dir)/my-autopilot-worktree"
+  mkdir -p "$TMP/bin"
+  cat >"$TMP/bin/orca" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$FAKE_ORCA_LOG"
+printf '{"ok":true,"result":{"worktree":{"workspaceLineage":%s}}}\n' "${FAKE_LINEAGE:-null}"
+SH
+  chmod +x "$TMP/bin/orca"
+  export PATH="$TMP/bin:$PATH" FAKE_ORCA_LOG="$TMP/orca.log"
+  export FAKE_LINEAGE='{"origin":"orchestration","taskId":"task_1"}'
 }
 
 skill_payload() { jq -cn --arg s "$1" --arg cwd "$2" '{tool_name: "Skill", tool_input: {skill: $s, args: "ship the thing"}, cwd: $cwd}'; }
@@ -37,37 +47,43 @@ decision() {
   if [ -z "$output" ]; then echo none; else printf '%s' "$output" | jq -r .hookSpecificOutput.permissionDecision; fi
 }
 
-@test "arm: an Orca session starting my:autopilot in a linked worktree marks it with the goal" {
-  ORCA_TERMINAL_HANDLE=t1 CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/wt")
+@test "arm: my:autopilot in a worktree Orca made for a worker marks it with the goal" {
+  CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/wt")
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [ "$(cat "$MARKER")" = "ship the thing" ]
+  grep -q "worktree show --worktree path:.*/wt --json" "$FAKE_ORCA_LOG"
 }
 
-@test "arm: the project directory falls back to the call's cwd" {
-  ORCA_TERMINAL_HANDLE=t1 run bash "$ARM" < <(skill_payload my:autopilot "$TMP/wt")
+@test "arm: the call's cwd stands in for the project directory, and a leading slash is ignored" {
+  run bash "$ARM" < <(skill_payload /my:autopilot "$TMP/wt")
   [ -f "$MARKER" ]
 }
 
-@test "arm: a main checkout, a session Orca did not launch, and another skill are not marked" {
-  ORCA_TERMINAL_HANDLE=t1 CLAUDE_PROJECT_DIR="$TMP/repo" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/repo")
-  [ ! -e "$TMP/repo/.git/my-autopilot-worktree" ]
-  CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/wt")
+@test "arm: a worktree Orca did not make for a worker is not marked" {
+  FAKE_LINEAGE=null CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/wt")
   [ ! -e "$MARKER" ]
-  ORCA_TERMINAL_HANDLE=t1 CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:review "$TMP/wt")
+  PATH="${PATH#"$TMP/bin:"}" CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/wt")
+  [ ! -e "$MARKER" ]
+}
+
+@test "arm: a main checkout and another skill are not marked" {
+  CLAUDE_PROJECT_DIR="$TMP/repo" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/repo")
+  [ ! -e "$TMP/repo/.git/my-autopilot-worktree" ]
+  CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:review "$TMP/wt")
   [ ! -e "$MARKER" ]
 }
 
 @test "arm: a marker start-goal wrote is kept" {
   printf 'the start-goal goal\n' >"$MARKER"
-  ORCA_TERMINAL_HANDLE=t1 CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/wt")
+  CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/wt")
   [ "$(cat "$MARKER")" = "the start-goal goal" ]
 }
 
 @test "arm: a marker it cannot write denies the Skill call" {
   local git_dir="${MARKER%/*}"
   chmod a-w "$git_dir"
-  ORCA_TERMINAL_HANDLE=t1 CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/wt")
+  CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/wt")
   chmod u+w "$git_dir"
   [ "$status" -eq 0 ]
   [ "$(printf '%s' "$output" | jq -r .hookSpecificOutput.permissionDecision)" = deny ]
@@ -77,7 +93,10 @@ decision() {
   : >"$MARKER"
   export CLAUDE_PROJECT_DIR="$TMP/wt"
   [ "$(decision "$DENY" "$(bash_payload 'orca slack --help' "$TMP/wt")")" = deny ]
-  [ "$(decision "$DENY" "$(bash_payload 'git status && orca  slack x' "$TMP/wt")")" = deny ]
+  local c
+  for c in 'git status && orca  slack x' '{ orca slack; }' 'FOO=1 orca slack' 'env orca slack' '/opt/orca/bin/orca slack' 'orca --json slack'; do
+    [ "$(decision "$DENY" "$(bash_payload "$c" "$TMP/wt")")" = deny ] || { echo "allowed: $c"; return 1; }
+  done
   [ "$(decision "$DENY" "$(mcp_payload mcp__claude_ai_Slack__slack_send_message "$TMP/wt")")" = deny ]
   [ "$(decision "$DENY" "$(mcp_payload mcp__notion__notion-search "$TMP/wt")")" = deny ]
   [ "$(decision "$DENY" "$(mcp_payload mcp__notion-calendar__list "$TMP/wt")")" = none ]

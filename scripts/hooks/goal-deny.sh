@@ -12,8 +12,9 @@
 #   - `mcp__<server>` denies every tool of that server (mcp__<server>__*), and
 #     a rule naming one tool denies that tool.
 #   - `Bash(<prefix>:*)` denies a Bash command that runs <prefix> as a
-#     command anywhere in the line (the matching of goal-deny.jq, which
-#     antigravity-goal-deny.sh shares).
+#     command anywhere in the line (goal_deny_runs in goal-deny.jq, which
+#     antigravity-goal-deny.sh shares, says where). This is stricter than
+#     Claude Code's own prefix rule, so it holds in start-goal sessions too.
 # The worktree is the session's project directory ($CLAUDE_PROJECT_DIR) or
 # the call's cwd; either one marked is enough. Outside a marked worktree it
 # prints nothing. In one, input or rules it cannot read are denied. Never
