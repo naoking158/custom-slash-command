@@ -39,6 +39,24 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/my}/scripts/hooks/outbound-guard.sh\""
           }
         ]
+      },
+      {
+        "matcher": "Skill",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/my}/scripts/hooks/autopilot-arm.sh\""
+          }
+        ]
+      },
+      {
+        "matcher": "Bash|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/my}/scripts/hooks/goal-deny.sh\""
+          }
+        ]
       }
     ]
   }
