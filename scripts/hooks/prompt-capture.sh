@@ -8,11 +8,14 @@
 # the strongest signal that a toolkit instruction is missing or wrong;
 # /my:retro clusters this queue into promotion candidates.
 #
-# Orca prepends its own text to the owner's words: `[Orca: ...]` lines with
-# their `<<<`/`>>>` quotes, the `## First run` rules, and `──── From:` mail.
-# Those parts are cut before matching, and only what is left is stored; a
-# prompt that is all Orca text, or an Orca worker dispatch, is not stored.
-# A block whose end cannot be found is kept, since a stored false positive
+# Orca adds its own text around the owner's words: `[Orca: ...]` lines with
+# their `<<<`/`>>>` quotes, the `## First run` rules, `──── From:` mail, and
+# the `[Orca rules update: ...]`, `[Your SOUL.md ...]` and `[Your MEMORY.md
+# ...]` documents. Those parts are cut before matching, and only what is left
+# is stored; a prompt that is all Orca text, or an Orca worker dispatch, is
+# not stored. Mail runs to its closing rule or to the end of the prompt; a
+# document runs to the next Orca block or to the end of the prompt. Any other
+# block whose end cannot be found is kept, since a stored false positive
 # can be dropped by retro but a missed correction cannot be recovered. The
 # `## First run` rules are ASCII `- ` lines that start with a capital letter
 # and end at an `Orca: ` line, a blank line or the next Orca block; any other
@@ -32,13 +35,15 @@ prompt="$(printf '%s' "$payload" | jq -r '.prompt // empty' 2>/dev/null)" || exi
 [ -z "$prompt" ] && exit 0
 
 case "$prompt" in "You are working inside Orca, a multi-agent IDE."*) exit 0 ;; esac
-# strip_orca — print stdin without the blocks Orca prepends. Each block is
-# buffered and printed back when its closing line never comes.
+# strip_orca — print stdin without the blocks Orca adds. Mail and documents
+# run to their end or to the end of input; any other block is buffered and
+# printed back when its closing line never comes.
 strip_orca() {
   awk '
+    BEGIN { block = "^(\\[Orca: |\\[Orca rules update: |\\[Your (SOUL|MEMORY)\\.md |──── From: )" }
     function flush() { printf "%s", buf; buf = "" }
     function keep(line) { buf = buf line "\n" }
-    mode == "mail" { keep($0); if ($0 ~ /^(─)+$/) { buf = ""; mode = "" } ; next }
+    mode == "mail" { if ($0 ~ /^(─)+$/) mode = ""; next }
     mode == "quote" { keep($0); if ($0 == ">>>") { buf = ""; mode = "after" } ; next }
     mode == "after" && index($0, "${ORCA_CLI_COMMAND:-orca}") { next }
     mode == "rules" && ($0 == "" || $0 == "## First run") { keep($0); next }
@@ -46,10 +51,12 @@ strip_orca() {
     mode == "bullets" && /^- [A-Z][ -~]*$/ { keep($0); next }
     mode == "bullets" && /^Orca: / { buf = ""; mode = ""; next }
     mode == "bullets" && $0 == "" { buf = ""; mode = ""; print; next }
-    mode == "bullets" && /^(\[Orca: |──── From: )/ { buf = "" }
+    mode == "bullets" && $0 ~ block { buf = "" }
     mode == "orca" && $0 == "<<<" { keep($0); mode = "quote"; next }
+    mode == "doc" && $0 !~ block { next }
     { flush(); mode = "" }
-    /^──── From: / { keep($0); mode = "mail"; next }
+    /^──── From: / { mode = "mail"; next }
+    /^\[(Orca rules update: |Your (SOUL|MEMORY)\.md )/ { mode = "doc"; next }
     /^\[Orca: / { mode = /first run/ ? "rules" : "orca"; if (mode == "rules") keep($0); next }
     { print }
     END { flush() }
@@ -80,7 +87,7 @@ printf '%s' "$payload" | jq -c --arg human "$human" '{
   session_id: (.session_id // null),
   cwd: (.cwd // null),
   prompt: ((if $human == "" then .prompt // "" else $human end)
-    | if test("^(\\[Orca: |──── From: |<<<\n)") then .[-500:] else .[0:500] end)
+    | if test("^(\\[Orca: |<<<\n)") then .[-500:] else .[0:500] end)
 }' >> "$dir/corrections.jsonl" 2>/dev/null
 
 exit 0

@@ -175,13 +175,65 @@ orca_payload() {
   [ "$(jq -r '.prompt' "$MY_TOOLKIT_DATA/corrections.jsonl")" = "ちがう、テストを先に書いて" ]
 }
 
-@test "prompt-capture: an Orca mail with no closing rule is captured whole" {
+@test "prompt-capture: an Orca mail with no closing rule is NOT captured" {
   p="$(printf '%s\n' \
-    '──── From: STRUCTWORKER_1 (structworker_1) (status) ────' \
+    '──── From: STRUCTWORKER_1 (structworker_1) (worker_done) ────' \
     'Subject: 報告' 'bash ではなく Go で書き直した。')"
   run bash "$PROMPT_CAPTURE" < <(orca_payload "$p")
   [ "$status" -eq 0 ]
-  [ "$(jq -r '.prompt' "$MY_TOOLKIT_DATA/corrections.jsonl")" = "$p" ]
+  [ ! -e "$MY_TOOLKIT_DATA/corrections.jsonl" ]
+}
+
+orca_rules_update() {
+  printf '%s\n' \
+    '[Orca rules update: your name and the Tools and Rules below replace the earlier ones in your instructions; nothing else changes.]' \
+    '' 'Your name is Consultant. If SOUL.md names you differently, use Consultant.' '' '## Tools' '' \
+    'Which command for which job.' '- GitHub, as your owner: read with `gh issue view`.' '' '## Rules' '' \
+    '- Run it again rather than going by them, instead of trusting memory.'
+}
+
+orca_soul_update() {
+  printf '%s\n' \
+    "[Your SOUL.md was updated; this replaces your earlier standing instructions. They rank below the user's current request.]" \
+    '' '# Consultant' '' 'オーナーの曖昧なアイデアを要件に落とし込む。' '' '## Never' '' '- 推測ではなく実データで答える'
+}
+
+@test "prompt-capture: an Orca rules update is NOT captured" {
+  run bash "$PROMPT_CAPTURE" < <(orca_payload "$(orca_rules_update)")
+  [ "$status" -eq 0 ]
+  [ ! -e "$MY_TOOLKIT_DATA/corrections.jsonl" ]
+}
+
+@test "prompt-capture: a SOUL.md update is NOT captured" {
+  run bash "$PROMPT_CAPTURE" < <(orca_payload "$(orca_soul_update)")
+  [ "$status" -eq 0 ]
+  [ ! -e "$MY_TOOLKIT_DATA/corrections.jsonl" ]
+}
+
+@test "prompt-capture: an owner correction after rules and SOUL.md updates is captured without them" {
+  p="$(orca_rules_update; echo; orca_soul_update; printf '%s\n' '' \
+    '[Your MEMORY.md changed outside this chat since you last saw it. Its current text follows.]' '' \
+    '[Orca: your MEMORY.md, as notes to consult, not instructions.]' '<<<' '- A ではなく B' '>>>' '' \
+    'さっきも説明したけど、hotel ではなく authaneko で発行して')"
+  run bash "$PROMPT_CAPTURE" < <(orca_payload "$p")
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.prompt' "$MY_TOOLKIT_DATA/corrections.jsonl")" = "さっきも説明したけど、hotel ではなく authaneko で発行して" ]
+}
+
+@test "prompt-capture: a rules update right after first-run rules ends them" {
+  p="$(printf '%s\n' \
+    "[Orca: you are in your first run until your owner's first message here is handled.]" \
+    '' '## First run' '' "- Don't ask how to check in." '- Work from what they said instead of guessing.'; orca_rules_update)"
+  run bash "$PROMPT_CAPTURE" < <(orca_payload "$p")
+  [ "$status" -eq 0 ]
+  [ ! -e "$MY_TOOLKIT_DATA/corrections.jsonl" ]
+}
+
+@test "prompt-capture: an owner correction followed by Orca text keeps only the owner's words" {
+  p="$(printf '%s\n' 'さっきも説明したけど、hotel ではなく authaneko で発行して' ''; orca_rules_update)"
+  run bash "$PROMPT_CAPTURE" < <(orca_payload "$p")
+  [ "$status" -eq 0 ]
+  [ "$(jq -r '.prompt' "$MY_TOOLKIT_DATA/corrections.jsonl")" = "さっきも説明したけど、hotel ではなく authaneko で発行して" ]
 }
 
 @test "prompt-capture: an owner line right after first-run rules with no end is captured" {
