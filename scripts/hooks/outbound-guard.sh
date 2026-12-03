@@ -37,9 +37,10 @@
 #     given --force-with-lease, and a commit message, of a commit no
 #     remote-tracking branch holds yet, that cites local artifacts as above.
 #     A push given --force-with-lease goes only to branches (never tags)
-#     whose open pull requests in the remote's GitHub repository, asked of
-#     the real gh by the branch the push updates, are all drafts, at least
-#     one; it is denied when gh fails or the repository is unknown.
+#     whose open pull requests in the repository of the URL the push goes to
+#     (for a local path, the remote's configured URL), asked of the real gh
+#     by the branch the push updates, are all drafts, at least one; it is
+#     denied when gh fails or the repository is unknown.
 #   - git's commit-msg hook applies the same leak check to the message.
 #   The repository's own hook of each name runs after the guard's, with the
 #   same arguments and input. The guard's hooks directory is made read-only

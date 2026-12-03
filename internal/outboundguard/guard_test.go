@@ -508,7 +508,7 @@ var guardTests = []struct {
 		f.git("-C", f.repo, "branch", "develop", "main")
 		f.guard(`git push origin develop`).deny()
 	}},
-	{"force push is denied", func(f *fx) {
+	{"--force-with-lease without a PR is denied", func(f *fx) {
 		f.guard(`git push --force-with-lease origin feature/x`).deny()
 	}},
 	{"--force-with-lease to a branch whose open PR is a draft is allowed", func(f *fx) {
@@ -559,6 +559,12 @@ var guardTests = []struct {
 		f.guard(`git push --force-with-lease fork feature/x`).deny()
 		f.prs("work/app:feature/x:draft")
 		f.guard(`git push --force-with-lease fork feature/x`).allow()
+	}},
+	{"--force-with-lease is judged by the push URL, not the remote's fetch URL", func(f *fx) {
+		f.prs("me/template:feature/x:draft")
+		f.rewound()
+		f.guard(`git -c url.` + f.tmp + `/remote.git.insteadOf=git@github.com:work/app.git -c remote.origin.pushurl=git@github.com:work/app.git push --force-with-lease origin feature/x`).deny()
+		f.guard(`git push --force-with-lease origin feature/x`).allow()
 	}},
 	{"a draft PR does not open the default branch or tags to --force-with-lease", func(f *fx) {
 		f.prs("me/template:main:draft", "me/template:v1:draft")

@@ -234,12 +234,24 @@ func (g *guard) prePush(c *Call) {
 // real one, not the shim in front of it. Empty when there is none.
 var GhPath string
 
-var ghSlug = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+var remoteRepo = regexp.MustCompile(`^(?:[a-z][a-z0-9+.-]*://)?(?:[^@/:]+@)?([A-Za-z0-9.-]+)(?::[0-9]+)?[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
-// draftOnly denies a push with --force-with-lease to remoteRef unless it is a branch whose
-// open pull requests in the pushed repository are all drafts, at least one
-// of them. The repository is the remote's own URL when the push names a
-// remote, else the URL it pushes to. Whatever cannot be checked is denied.
+// pushedRepo returns the host and owner/name of the repository url names,
+// ok false when url is a local path or names no repository.
+func pushedRepo(url string) (host, slug string, ok bool) {
+	m := remoteRepo.FindStringSubmatch(url)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1], m[2] + "/" + m[3], true
+}
+
+// draftOnly denies a push with --force-with-lease to remoteRef unless it is
+// a branch whose open pull requests in the pushed repository are all drafts,
+// at least one of them. The repository is the URL the push goes to; when
+// that is a local path, which is not GitHub, it is the URL the remote is
+// configured with before git rewrites it. Whatever cannot be checked is
+// denied.
 func draftOnly(c *Call, remote string, named bool, remoteRef string) {
 	const why = "--force-with-lease の push は push 先 branch の open な PR が draft のときだけ行う。"
 	b, ok := strings.CutPrefix(remoteRef, "refs/heads/")
@@ -250,11 +262,15 @@ func draftOnly(c *Call, remote string, named bool, remoteRef string) {
 	if len(c.Args) > 1 {
 		url = c.Args[1]
 	}
-	if named {
-		url, _ = git(c.Dir, "remote", "get-url", remote)
+	host, slug, ok := pushedRepo(url)
+	if !ok && named && (strings.HasPrefix(url, "/") || strings.HasPrefix(url, "file://")) {
+		configured, found := git(c.Dir, "config", "--get", "remote."+remote+".pushurl")
+		if !found {
+			configured, _ = git(c.Dir, "config", "--get", "remote."+remote+".url")
+		}
+		host, slug, ok = pushedRepo(configured)
 	}
-	slug := strings.TrimSuffix(slugPrefix.ReplaceAllString(url, ""), ".git")
-	if !ghSlug.MatchString(slug) {
+	if !ok {
 		decide("deny", why+"push 先の GitHub repository が分からない（"+url+"）")
 	}
 	if GhPath == "" {
@@ -262,7 +278,7 @@ func draftOnly(c *Call, remote string, named bool, remoteRef string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, GhPath, "pr", "list", "-R", slug, "--head", b, "--state", "open",
+	cmd := exec.CommandContext(ctx, GhPath, "pr", "list", "-R", host+"/"+slug, "--head", b, "--state", "open",
 		"--json", "isDraft,headRefName,headRepository", "--limit", "100")
 	cmd.Dir = c.Dir
 	out, err := cmd.Output()
