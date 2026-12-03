@@ -169,7 +169,7 @@ var (
 	ghGroup  = regexp.MustCompile(`(^|[^[:alnum:]_-])(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`)
 	pathGit  = regexp.MustCompile(`(^|[^<>[:alnum:]_.-])['"]?[^[:space:]<>'"]*/git['"]?[[:space:]]`)
 	pushWord = regexp.MustCompile(`(^|[^[:alnum:]_-])(push|send-pack|http-push)([^[:alnum:]_-]|$)`)
-	hookSkip = regexp.MustCompile(`(?i)--no-veri|hookspath|send-pack|http-push|GIT_CONFIG_(COUNT|KEY|VALUE|PARAMETERS)`)
+	hookSkip = regexp.MustCompile(`(?i)--no-veri|hookspath|send-pack|http-push|GIT_CONFIG_(COUNT|KEY|VALUE|PARAMETERS)|--force-w`)
 	pathSet  = regexp.MustCompile(`(^|[^[:alnum:]_])PATH\+?=|(^|[^[:alnum:]_])path(\+?=\(|\[[^]]*\]=)|(^|[^[:alnum:]_.-])hash[[:space:]]+(-p[[:space:]]+[^[:space:]]+[[:space:]]+)?(gh|git)([=[:space:];]|$)|(^|[^[:alnum:]_.-])command[[:space:]]+(-[[:alpha:]]*[[:space:]]+)*-[[:alpha:]]*p`)
 	envWord  = regexp.MustCompile("(^|[^[:alnum:]_-])['\"]?([^[:space:]<>'\"]*/)?env['\"]?([[:space:])`]|$)")
 	envFlag  = regexp.MustCompile(`(^|[[:space:]'"=])(-([^-[:space:]'"][^[:space:]'"]*)?[iP][^[:space:]'"]*|-|--ig[^[:space:]'"]*)(['"[:space:]]|$)`)

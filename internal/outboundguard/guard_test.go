@@ -563,6 +563,12 @@ var guardTests = []struct {
 			f.t.Errorf("gh was not asked for work/app's feature/x on github.com: %q", log)
 		}
 	}},
+	{"--force-with-lease on a line that changes PATH is denied", func(f *fx) {
+		f.prs("me/template:feature/x:draft")
+		f.rewound()
+		f.guard(`PATH=/opt/x:$PATH git push --force-with-lease origin feature/x`).deny()
+		f.guard(`git push --force-with-lease origin feature/x`).allow()
+	}},
 	{"--force-with-lease is judged by the push URL, not the remote's fetch URL", func(f *fx) {
 		f.prs("me/template:feature/x:draft")
 		f.rewound()

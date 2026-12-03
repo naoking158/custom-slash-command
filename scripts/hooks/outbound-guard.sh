@@ -59,7 +59,8 @@
 #     a way to clear the environment or move the search through env (the
 #     word env with a flag holding i or P, or a lone -; -u PATH; exec -c)
 #     with gh, or with git and that or a way to skip the hooks
-#     (--no-verify, core.hooksPath, send-pack, http-push, GIT_CONFIG_*).
+#     (--no-verify, core.hooksPath, send-pack, http-push, GIT_CONFIG_*) or
+#     --force-with-lease, whose pre-push check trusts the gh on PATH.
 #     Text that only mentions these (a body saying "set PATH=/x",
 #     `ls ~/.config/gh && gh pr list`, `env | grep -i proxy && git push`) is
 #     denied too: split such a call, or pass the body with --body-file;

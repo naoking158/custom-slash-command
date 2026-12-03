@@ -30,6 +30,7 @@ func TestPushedRepo(t *testing.T) {
 		{"git@github.com:o/r.git", "github.com", "o/r"},
 		{"https://github.com/o/r.git", "github.com", "o/r"},
 		{"ssh://git@ghe.example.com:2222/o/r.git", "ghe.example.com", "o/r"},
+		{"https://x-access-token:secret@github.com/o/r.git", "github.com", "o/r"},
 		{"/srv/git/r.git", "", ""},
 		{"file:///srv/git/o/r.git", "", ""},
 		{"../o/r.git", "", ""},
