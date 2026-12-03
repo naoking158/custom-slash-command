@@ -472,8 +472,7 @@ custom-slash-command/
 ├── hooks.json                     # Antigravity: PreToolUse guard on run_command and manage_task
 ├── orca/                          # bin/doctor, bin/start-goal, lib/profile.sh, profiles/ (work, private), settings/goal.deny.json
 ├── scripts/                       # install.sh, lib/, hooks/
-├── tests/                         # bats: hooks / install / orca / redact / review-screen / toolkit
-└── docs/                          # design notes and reviews of this repo itself
+└── tests/                         # bats: hooks / install / orca / redact / review-screen / toolkit
 ```
 
 Design rules the repo follows:
