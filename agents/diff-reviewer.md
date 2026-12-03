@@ -49,7 +49,7 @@ Severity — the toolkit-wide scale:
 |----------|---------|
 | **Critical** | Security vulnerability, data loss, production-breaking |
 | **High** | Blocking defect, missing requirement, broken contract |
-| **Medium** | Should fix: perf concern, missing error handling, doc gap |
+| **Medium** | Perf concern, missing error handling, doc gap |
 | **Low** | Nice to have: style, minor optimization |
 
 Report the violations you find, each at the severity you actually mean; say

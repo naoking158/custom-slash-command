@@ -21,14 +21,15 @@ the assessment.
 |----------|---------|---------------------------|
 | **Critical** | Security vulnerability, data loss, production-breaking | Yes |
 | **High** | Blocking defect, missing requirement, broken contract | Yes |
-| **Medium** | Should fix: perf concern, missing error handling, doc gap | No (reported only) |
+| **Medium** | Perf concern, missing error handling, doc gap | No (reported only) |
 | **Low** | Nice to have: style, minor optimization | No (reported only) |
 
 Overall assessment: **PASS** (no Critical/High) | **NEEDS_REVISION**
 (any Critical/High). Do not gate on Medium/Low counts.
 
 Medium/Low are sorted by kind, not severity. Recommend fixing one only when
-the diff does not do what was asked or the PR body says something false. List
+the change does not do what was asked or the artifact states something false
+(a PR body, a commit message, a claim in a document). List
 the rest without recommending a fix: hardening, new edge cases, extra tests,
 naming, comments. Fixes go in one round; Medium/Low that the delta review of
 that round finds are listed, not fixed.
