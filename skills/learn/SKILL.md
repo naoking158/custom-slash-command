@@ -1,6 +1,6 @@
 ---
 name: learn
-description: Capture a toolkit improvement signal — a moment where a my:* skill, agent, hook, or rule misbehaved, was missing, or worked notably well — into the machine-local journal that /my:retro promotes from. Invoke when the user corrects toolkit-driven behavior, hits toolkit friction, or says learn/学び/ジャーナル. Do NOT invoke for project knowledge (auto memory handles that).
+description: Capture a toolkit improvement signal — a moment where a my:* skill, agent, hook, or rule misbehaved, was missing, or worked notably well — into the machine-local journal that /my:retro promotes from. Invoke when the user corrects toolkit-driven behavior, hits toolkit friction, or says learn/学び/ジャーナル. Not for project knowledge (auto memory handles that).
 argument-hint: "[--category <mistake|gap|friction|pattern|question>] [--target <skills/...|agents/...|hooks|CLAUDE.md>] [free-text memo]"
 ---
 
@@ -80,7 +80,7 @@ Next: /my:retro clusters and promotes accumulated signals.
 
 ## Critical rules
 
-- Journal writes go ONLY under `${MY_TOOLKIT_DATA:-$HOME/.claude/my-toolkit}/journal/`.
+- Journal writes go only under `${MY_TOOLKIT_DATA:-$HOME/.claude/my-toolkit}/journal/`.
   Never inside a repository tree.
 - Do not edit toolkit assets from this skill — capture only. Promotion is
   /my:retro's job (proposal → approval → apply).
