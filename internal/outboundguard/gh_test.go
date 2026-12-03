@@ -33,6 +33,8 @@ func TestPushedRepo(t *testing.T) {
 		{"/srv/git/r.git", "", ""},
 		{"file:///srv/git/o/r.git", "", ""},
 		{"../o/r.git", "", ""},
+		{"repos/o/r.git", "", ""},
+		{"github.com/o/r", "", ""},
 	} {
 		host, slug, ok := pushedRepo(tc.url)
 		if host != tc.host || slug != tc.slug || ok != (tc.slug != "") {

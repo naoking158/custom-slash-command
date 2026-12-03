@@ -234,7 +234,7 @@ func (g *guard) prePush(c *Call) {
 // real one, not the shim in front of it. Empty when there is none.
 var GhPath string
 
-var remoteRepo = regexp.MustCompile(`^(?:[a-z][a-z0-9+.-]*://)?(?:[^@/:]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(?::[0-9]+)?[:/]([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+var remoteRepo = regexp.MustCompile(`^(?:[a-z][a-z0-9+.-]*://(?:[^@/:]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(?::[0-9]+)?/|(?:[^@/:]+@)?([A-Za-z0-9][A-Za-z0-9.-]*):)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
 
 // pushedRepo returns the host and owner/name of the repository url names,
 // ok false when url is a local path or names no repository.
@@ -243,7 +243,7 @@ func pushedRepo(url string) (host, slug string, ok bool) {
 	if m == nil {
 		return "", "", false
 	}
-	return m[1], m[2] + "/" + m[3], true
+	return m[1] + m[2], m[3] + "/" + m[4], true
 }
 
 // draftOnly denies a push with --force-with-lease to remoteRef unless it is
