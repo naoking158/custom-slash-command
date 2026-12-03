@@ -105,13 +105,7 @@ func judgeGitArgs(args []string, runGit func(args ...string) (string, bool)) boo
 		}
 		sub, rest = exp[0], append(append([]string{}, exp[1:]...), rest...)
 	}
-	switch sub {
-	case "push":
-		return judgePushArgs(rest)
-	case "send-pack", "http-push":
-		decide("deny", "git "+sub+" は pre-push の検査を通らない。git push を使う")
-	}
-	return false
+	return sub == "push" && judgePushArgs(rest)
 }
 
 // longOption reports whether name, possibly abbreviated as git allows, is a
