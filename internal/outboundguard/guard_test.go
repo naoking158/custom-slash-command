@@ -559,6 +559,9 @@ var guardTests = []struct {
 		f.guard(`git push --force-with-lease fork feature/x`).deny()
 		f.prs("work/app:feature/x:draft")
 		f.guard(`git push --force-with-lease fork feature/x`).allow()
+		if log, _ := os.ReadFile(filepath.Join(f.tmp, "gh.log")); !strings.Contains(string(log), "pr list -R github.com/work/app --head feature/x ") {
+			f.t.Errorf("gh was not asked for work/app's feature/x on github.com: %q", log)
+		}
 	}},
 	{"--force-with-lease is judged by the push URL, not the remote's fetch URL", func(f *fx) {
 		f.prs("me/template:feature/x:draft")

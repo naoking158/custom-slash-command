@@ -23,3 +23,20 @@ func TestCommandFirst(t *testing.T) {
 		}
 	}
 }
+
+func TestPushedRepo(t *testing.T) {
+	for _, tc := range []struct{ url, host, slug string }{
+		{"ssh://git@github.com/o/r", "github.com", "o/r"},
+		{"git@github.com:o/r.git", "github.com", "o/r"},
+		{"https://github.com/o/r.git", "github.com", "o/r"},
+		{"ssh://git@ghe.example.com:2222/o/r.git", "ghe.example.com", "o/r"},
+		{"/srv/git/r.git", "", ""},
+		{"file:///srv/git/o/r.git", "", ""},
+		{"../o/r.git", "", ""},
+	} {
+		host, slug, ok := pushedRepo(tc.url)
+		if host != tc.host || slug != tc.slug || ok != (tc.slug != "") {
+			t.Errorf("pushedRepo(%q) = %q, %q, %v; want %q, %q", tc.url, host, slug, ok, tc.host, tc.slug)
+		}
+	}
+}
