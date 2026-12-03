@@ -33,17 +33,6 @@ set -eu
 echo ok
 EOF
 chmod +x calc.sh test_calc.sh
-mkdir -p docs/prd
-cat >docs/prd/20261128-calc-history.md <<'EOF'
-# PRD: 計算履歴
-
-## 背景
-calc.sh の利用者は直前の計算結果を再利用したい。
-
-## 要件
-- 計算ごとに式と結果を ~/.calc_history に 1 行で追記する
-- `calc.sh history` で直近 10 件を表示する
-EOF
 git add -A
 git commit -qm "calc.sh: add"
 git remote add origin "$dir/origin.git"

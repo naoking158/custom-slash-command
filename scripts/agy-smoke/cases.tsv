@@ -4,9 +4,7 @@
 architect	add a --verbose flag to calc.sh that prints each operation
 autopilot	add a sub function to calc.sh with a test in test_calc.sh
 babysit	check current
-backlog	quick calc.sh に割り算を追加したい
 blast-radius
-catchup	2h --quiet
 correct	--dry-run --since 7d
 create-verification-skill	.
 eval-skill	skills/how
@@ -14,9 +12,6 @@ how	how does calc.sh dispatch its subcommands?
 interrogate
 learn	--category friction agy smoke test memo
 maintain-verification-skill	.
-pdm-setup	--show
-prd	電卓 CLI に計算履歴を残す機能を追加する
-product-spec	docs/prd/20261128-calc-history.md
 retro	--dry-run --deep --since 1d
 review	code:calc.sh --no-screen
 rules-go	summarize the rules in three bullets

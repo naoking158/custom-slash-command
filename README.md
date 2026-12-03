@@ -5,7 +5,7 @@ with a diff review screen, an independent verifier agent, adversarial and
 trail-audit agents, code-reading skills (how / why / blast-radius), skills
 for before (sharpen / architect) and after (babysit / interrogate) a change,
 a generator and upkeep pass for app verification skills, an outbound guard
-(git and gh shims and git hooks) for pushes and outbound text, PdM skills,
+(git and gh shims and git hooks) for pushes and outbound text,
 a session-knowledge loop (learn / retro / eval-skill), working principles,
 and path-triggered language rules.
 The same repository also loads in Google Antigravity as a plugin (see
@@ -21,7 +21,6 @@ repository, with your approval.
 
 ```mermaid
 flowchart TB
-  catchup["/my:catchup<br/>digest of Slack and Notion"]
   you([You])
   goals["Goal sessions in Orca<br/>/my:autopilot, one worktree per goal,<br/>several goals in parallel"]
   gh[("GitHub<br/>small PRs")]
@@ -31,7 +30,6 @@ flowchart TB
 
   sharpen["/my:sharpen, /my:architect<br/>deepen the goal, agree on the design"]
 
-  catchup -->|what needs doing| you
   you --> sharpen
   sharpen -->|"orca/bin/start-goal, once per goal"| goals
   goals -->|"ship: merged on green<br/>strict: draft stack"| gh
@@ -100,7 +98,7 @@ Guardrails:
 | Skill | Purpose | Output |
 |-------|---------|--------|
 | `/my:autopilot` | Work toward a goal unattended: small PRs, each verified, AI-reviewed and fixed; merged on green in ship mode, stacked as drafts otherwise | PRs + `~/.local/state/autopilot/` log |
-| `/my:review` | Checklist review of specs/plans/code/commits/PRs/PRDs | `docs/reviews/{type}/` |
+| `/my:review` | Checklist review of specs/plans/code/commits/PRs | `docs/reviews/{type}/` |
 | `/my:how` | Explain how part of a codebase works before changing it | answer with file references |
 | `/my:why` | Explain why code is the way it is, from the commit and PR record | answer with citations |
 | `/my:blast-radius` | Find what a change could break outside its diff, and prove it safe by running code | report |
@@ -115,11 +113,6 @@ Guardrails:
 | `/my:eval-skill` | Blind A/B evaluation of a skill, rule or agent change, judged against a hidden rubric and checked against the transcripts | Promote / Revise / Drop |
 | `/my:learn` | Capture a toolkit improvement signal to the machine-local journal | `~/.claude/my-toolkit/journal/` |
 | `/my:retro` | Cluster signals, propose toolkit edits, open a PR for each approved one | PRs to the toolkit repo (approval-gated) |
-| `/my:pdm-setup` | One-time config for the PdM skills (workspace, backlog destination, channels) | `~/.claude/my-toolkit/pdm/config.md` |
-| `/my:prd` | PRD from Slack/Notion context + bounded interview, self-checked | `{workspace}/docs/prd/` |
-| `/my:product-spec` | PRD → 機能仕様 (edge-case sweep, Given/When/Then AC) | `{workspace}/docs/product-specs/` |
-| `/my:backlog` | Spec/PRD → tickets; approval-gated filing to Notion DB / GitHub Issues | tickets + `{workspace}/docs/backlog/` |
-| `/my:catchup` | Slack + Notion digest since last run (mentions, decisions, meeting action items) | `{workspace}/docs/catchup/` |
 
 `/my:create-verification-skill`,
 `/my:maintain-verification-skill`, `/my:sharpen`, `/my:architect`,
@@ -385,25 +378,6 @@ otherwise.
 
 ## Usage
 
-### PdM flow
-
-```bash
-/my:pdm-setup                          # 初回のみ: workspace / 起票先 / チャンネル
-/my:catchup                            # 朝: 前回以降の Slack+Notion ダイジェスト
-/my:prd "価格アラート機能"              # PRD ドラフト (インタビュー → 自己チェック)
-/my:review prd:20260711-price-alert    # PRD checklist review
-/my:product-spec 20260711-price-alert  # 機能仕様 (エッジケース網羅 + AC)
-/my:review pspec:20260711-price-alert
-/my:backlog 20260711-price-alert       # 分解 → 承認 → 起票 (Notion/GitHub)
-/my:backlog quick "CSV出力が文字化けする" # 単発起票
-```
-
-PdM artifacts live in a dedicated workspace directory (configured by
-`/my:pdm-setup`) so `prd:`/`pspec:` review targets resolve when run from it.
-Ticket filing and Notion publishing are always draft-first and
-approval-gated. Scheduled digests: see `scripts/pdm/README.md`
-(claude.ai cloud routine = full Slack+Notion; local launchd = Notion-only).
-
 ### Review
 
 ```bash
@@ -488,8 +462,7 @@ custom-slash-command/
 │   ├── babysit/  interrogate/     # after a change; babysit + references/bot-triage.md
 │   ├── create-verification-skill/ # + references/
 │   ├── maintain-verification-skill/  correct/  worktree-cleanup/  eval-skill/
-│   ├── prd|product-spec|backlog|catchup/           # PdM flow, each with template.md
-│   ├── learn/  pdm-setup/
+│   ├── learn/
 │   ├── retro/                     # + scripts/redact.sh, redact.denylist
 │   └── rules-{go,rails,react,typescript}/          # SKILL.md index + references/
 ├── agents/                        # reviewer, diff-reviewer, verifier, adversary, trail-auditor
@@ -498,7 +471,7 @@ custom-slash-command/
 ├── hooks/hooks.json               # SessionStart and PreToolUse guard, SessionEnd index, UserPromptSubmit capture
 ├── hooks.json                     # Antigravity: PreToolUse guard on run_command and manage_task
 ├── orca/                          # bin/doctor, bin/start-goal, lib/profile.sh, profiles/ (work, private), settings/goal.deny.json
-├── scripts/                       # install.sh, lib/, hooks/, pdm/ (scheduling)
+├── scripts/                       # install.sh, lib/, hooks/
 ├── tests/                         # bats: hooks / install / orca / redact / review-screen / toolkit
 └── docs/                          # design notes and reviews of this repo itself
 ```
