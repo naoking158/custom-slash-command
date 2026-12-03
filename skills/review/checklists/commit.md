@@ -17,7 +17,7 @@ Report violations only; severity tags are defaults, adjust with justification.
 - [M] リファクタと機能追加が分離されている
 
 ## Code Quality
-- [H] 新規/変更コードにテスト追加
+- [H] 挙動の変化にテストがある (挙動が変わらない変更には求めない)
 - [H] 型エラー・lint エラーなし
 - [M] console.log / debugger 残存なし
 - [L] TODO コメントに Issue 参照あり

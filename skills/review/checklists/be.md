@@ -29,11 +29,8 @@ Report violations only; severity tags are defaults, adjust with justification.
 
 ## Maintainability
 - [M] 適切なレイヤー分離
-- [L] 依存性注入
-- [M] 設定の外部化
 - [L] ログの適切な粒度
 
 ## Testing Considerations
 - [M] ユニットテスト可能な構造
-- [M] モック可能な外部依存
 - [L] テストデータ戦略
