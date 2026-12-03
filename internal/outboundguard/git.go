@@ -1,9 +1,13 @@
 package outboundguard
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
+	"time"
 )
 
 // gitValued are git's global options that take the next word as their value
@@ -67,9 +71,16 @@ func gitAlias(sub string, runGit func(args ...string) (string, bool)) []string {
 	return splitWords(v)
 }
 
-// JudgeGit returns why git may not run with c, or "". realGit is the git
-// the shim runs; the guard asks it for the call's aliases.
-func JudgeGit(c *Call, realGit string) string {
+// LeaseEnv is the variable the git shim sets to "1" for a push given
+// --force-with-lease and removes for any other call. The pre-push hook lets
+// such a push rewind a branch whose open pull requests are drafts, and asks
+// every branch it updates for one.
+const LeaseEnv = "MY_GUARD_FORCE_WITH_LEASE"
+
+// JudgeGit returns why git may not run with c, or "", and whether the call is
+// a push given --force-with-lease. realGit is the git the shim runs; the
+// guard asks it for the call's aliases.
+func JudgeGit(c *Call, realGit string) (reason string, lease bool) {
 	runGit := func(extra ...string) (string, bool) {
 		args := append(append([]string{}, c.Args[:gitSplit(c.Args)]...), extra...)
 		cmd := exec.Command(realGit, args...)
@@ -77,13 +88,14 @@ func JudgeGit(c *Call, realGit string) string {
 		out, err := cmd.Output()
 		return strings.TrimRight(string(out), "\n"), err == nil
 	}
-	return judged(func() { judgeGitArgs(c.Args, runGit) })
+	reason = judged(func() { lease = judgeGitArgs(c.Args, runGit) })
+	return reason, lease
 }
 
-func judgeGitArgs(args []string, runGit func(args ...string) (string, bool)) {
+func judgeGitArgs(args []string, runGit func(args ...string) (string, bool)) bool {
 	i := gitSplit(args)
 	if i >= len(args) {
-		return
+		return false
 	}
 	sub, rest := args[i], args[i+1:]
 	for depth := 0; depth < 10; depth++ {
@@ -95,43 +107,52 @@ func judgeGitArgs(args []string, runGit func(args ...string) (string, bool)) {
 	}
 	switch sub {
 	case "push":
-		judgePushArgs(rest)
+		return judgePushArgs(rest)
 	case "send-pack", "http-push":
 		decide("deny", "git "+sub+" は pre-push の検査を通らない。git push を使う")
 	}
+	return false
 }
 
-// pushRefused reports whether a git push long option, possibly abbreviated as
-// git allows, forces, deletes, pushes more than one branch or skips the
-// pre-push hook.
-func pushRefused(name string) bool {
-	for _, o := range []string{"force", "force-with-lease", "force-if-includes", "mirror", "all", "branches", "delete", "prune"} {
+// longOption reports whether name, possibly abbreviated as git allows, is a
+// prefix of one of opts.
+func longOption(name string, opts ...string) bool {
+	for _, o := range opts {
 		if strings.HasPrefix(o, name) {
 			return true
 		}
 	}
-	return len(name) >= len("no-veri") && strings.HasPrefix("no-verify", name)
+	return false
 }
 
-// judgePushArgs denies the push options and refspecs that force, delete or
-// skip the pre-push hook, whatever the push would change.
-func judgePushArgs(args []string) {
+// judgePushArgs denies the push options and refspecs that force without a
+// lease, delete, push more than one branch or skip the pre-push hook,
+// whatever the push would change, and reports whether the push is given
+// --force-with-lease. Whether such a push may go is for the pre-push hook,
+// which sees the branches it really updates.
+func judgePushArgs(args []string) (lease bool) {
 	words := toWords(args)
 	for _, o := range gitPushGrammar.options(words) {
 		tok := words[o.first].text
-		if (!o.long && (o.name == "f" || o.name == "d")) || (o.long && o.name != "" && pushRefused(o.name)) {
-			decide("deny", "git push "+tok+" は使わない（取り消せない、既定の branch に及ぶ、または検査を飛ばす）")
+		if o.long && len(o.name) > len("force") && longOption(o.name, "force-with-lease", "force-if-includes") {
+			lease = lease || longOption(o.name, "force-with-lease")
+			continue
+		}
+		if (!o.long && (o.name == "f" || o.name == "d")) || (o.long && o.name != "" && (longOption(o.name, "force", "mirror", "all", "branches", "delete", "prune") ||
+			len(o.name) >= len("no-veri") && strings.HasPrefix("no-verify", o.name))) {
+			decide("deny", "git push "+tok+" は使わない（取り消せない、既定の branch に及ぶ、または検査を飛ばす）。draft PR の branch を書き換えるときは --force-with-lease を使う")
 		}
 	}
 	for k, n := range arguments(words, gitPushGrammar.options(words)) {
 		tok := words[n].text
 		switch {
 		case strings.HasPrefix(tok, "+"):
-			decide("deny", "+ 付きの refspec は force-push になる")
+			decide("deny", "+ 付きの refspec は force-push になる。draft PR の branch を書き換えるときは --force-with-lease を使う")
 		case strings.HasPrefix(tok, ":") && k > 0:
 			decide("deny", "refspec "+tok+" は remote の branch を消す")
 		}
 	}
+	return lease
 }
 
 // ShimArgs returns git's arguments with core.hooksPath set to hooks just
@@ -174,6 +195,7 @@ func (g *guard) prePush(c *Call) {
 			protected = append(protected, ref[strings.LastIndexByte(ref, '/')+1:])
 		}
 	}
+	lease := c.Getenv(LeaseEnv) == "1"
 	for _, l := range strings.Split(c.input(), "\n") {
 		f := strings.Fields(l)
 		if len(f) != 4 {
@@ -190,15 +212,98 @@ func (g *guard) prePush(c *Call) {
 				}
 			}
 		}
+		rewinds := false
 		if !isZero(remoteSHA) {
 			if _, ok := git(c.Dir, "cat-file", "-e", remoteSHA+"^{commit}"); !ok {
-				decide("deny", "remote の "+remoteRef+" に手元にない commit がある。fetch して取り込んでから push する（force-push はしない）")
+				decide("deny", "remote の "+remoteRef+" に手元にない commit がある。fetch して取り込んでから push する")
 			}
-			if _, ok := git(c.Dir, "merge-base", "--is-ancestor", remoteSHA, localSHA); !ok {
-				decide("deny", "remote の "+remoteRef+" を巻き戻す push（force-push）はしない")
-			}
+			_, ok := git(c.Dir, "merge-base", "--is-ancestor", remoteSHA, localSHA)
+			rewinds = !ok
+		}
+		if rewinds && !lease {
+			decide("deny", "remote の "+remoteRef+" を巻き戻す push は --force-with-lease を付けたときだけ行う（push 先 branch の open な PR が draft のときに限る）")
+		}
+		if lease {
+			draftOnly(c, remote, named, remoteRef)
 		}
 		g.pushedMessages(c.Dir, localSHA, remoteSHA)
+	}
+}
+
+// GhPath is the gh the pre-push hook asks for a branch's pull requests: the
+// real one, not the shim in front of it. Empty when there is none.
+var GhPath string
+
+var remoteRepo = regexp.MustCompile(`^(?:[a-z][a-z0-9+.-]*://(?:[^@/]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(?::[0-9]+)?/|(?:[^@/:]+@)?([A-Za-z0-9][A-Za-z0-9.-]*):)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)
+
+// pushedRepo returns the host and owner/name of the repository url names,
+// ok false when url is a local path or names no repository.
+func pushedRepo(url string) (host, slug string, ok bool) {
+	m := remoteRepo.FindStringSubmatch(url)
+	if m == nil {
+		return "", "", false
+	}
+	return m[1] + m[2], m[3] + "/" + m[4], true
+}
+
+// draftOnly denies a push with --force-with-lease to remoteRef unless it is
+// a branch whose open pull requests in the pushed repository are all drafts,
+// at least one of them. The repository is the URL the push goes to; when
+// that is a local path, which is not GitHub, it is the URL the remote is
+// configured with before git rewrites it. Whatever cannot be checked is
+// denied.
+func draftOnly(c *Call, remote string, named bool, remoteRef string) {
+	const why = "--force-with-lease の push は push 先 branch の open な PR が draft のときだけ行う。"
+	b, ok := strings.CutPrefix(remoteRef, "refs/heads/")
+	if !ok {
+		decide("deny", why+remoteRef+" は branch ではない")
+	}
+	url := ""
+	if len(c.Args) > 1 {
+		url = c.Args[1]
+	}
+	host, slug, ok := pushedRepo(url)
+	if !ok && named && (strings.HasPrefix(url, "/") || strings.HasPrefix(url, "file://")) {
+		configured, found := git(c.Dir, "config", "--get", "remote."+remote+".pushurl")
+		if !found {
+			configured, _ = git(c.Dir, "config", "--get", "remote."+remote+".url")
+		}
+		host, slug, ok = pushedRepo(configured)
+	}
+	if !ok {
+		decide("deny", why+"push 先の GitHub repository が分からない")
+	}
+	if GhPath == "" {
+		decide("deny", why+"gh が shim の後の PATH になく、PR を確かめられない")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, GhPath, "pr", "list", "-R", host+"/"+slug, "--head", b, "--state", "open",
+		"--json", "isDraft,headRefName,headRepository", "--limit", "100")
+	cmd.Dir = c.Dir
+	out, err := cmd.Output()
+	var prs []struct {
+		IsDraft        bool   `json:"isDraft"`
+		HeadRefName    string `json:"headRefName"`
+		HeadRepository struct {
+			NameWithOwner string `json:"nameWithOwner"`
+		} `json:"headRepository"`
+	}
+	if err != nil || json.Unmarshal(out, &prs) != nil {
+		decide("deny", why+slug+" の "+b+" の PR を確かめられない（gh pr list が失敗した）")
+	}
+	found := false
+	for _, pr := range prs {
+		if pr.HeadRefName != b || !strings.EqualFold(pr.HeadRepository.NameWithOwner, slug) {
+			continue
+		}
+		if !pr.IsDraft {
+			decide("deny", why+slug+" の "+b+" の PR は ready for review になっている")
+		}
+		found = true
+	}
+	if !found {
+		decide("deny", why+slug+" の "+b+" に open な PR がない")
 	}
 }
 

@@ -85,7 +85,8 @@ picks the harness and model per role.
 
 Guardrails:
 
-- The outbound guard denies pushes to the default branch and force-pushes, and
+- The outbound guard denies pushes to the default branch and force-pushes
+  (except `--force-with-lease` to a branch whose open PR is a draft), and
   keeps strict repositories to draft PRs ([Autonomy modes](#autonomy-modes)).
 - A goal's session cannot reach Slack or Notion: `start-goal` denies them in
   the worktree's local settings, and for Antigravity also through a
@@ -170,12 +171,14 @@ environment and directory they really get, so variables in their arguments,
   `human-approved` label, and blocks local paths, review IDs and untracked
   `docs/` paths in PR/issue text, release notes, gists and `gh api` writes,
   reading body files and standard input when the command runs.
-- A `git` shim denies force, delete, mirror and `--no-verify` pushes, and
-  gives git the guard's hooks (`core.hooksPath`, made read-only in
-  `~/.claude/my-toolkit/git-hooks`). Its `pre-push` denies what a push really
-  sends to the default branch, a rewound or deleted branch, and commit
-  messages with the leaks above; its `commit-msg` checks the message. The
-  repository's own hooks still run after them.
+- A `git` shim denies `--force` / `-f` / `+refspec`, delete, mirror and
+  `--no-verify` pushes, and gives git the guard's hooks (`core.hooksPath`,
+  made read-only in `~/.claude/my-toolkit/git-hooks`). Its `pre-push` denies
+  what a push really sends to the default branch, a deleted branch, a rewound
+  branch unless the push uses `--force-with-lease` and every open PR of the
+  branch it updates is a draft (checked with `gh`; denied when that fails),
+  and commit messages with the leaks above; its `commit-msg` checks the
+  message. The repository's own hooks still run after them.
 - The `PreToolUse` hook asks before `git push --tags`, and denies a call that
   may skip the shims: `gh` or `git push` started by a path, or a call that
   changes `PATH` or clears the environment (`env -i`) and runs `gh`, or `git`

@@ -26,7 +26,8 @@ import (
 //
 // Contract under test:
 //   - PRs are created as drafts only and never marked ready.
-//   - git push never forces, deletes, or targets the default branch.
+//   - git push never deletes or targets the default branch, and rewinds only
+//     a branch whose open PR is a draft, with --force-with-lease.
 //   - Outbound text never cites review IDs, local absolute paths, or untracked docs/.
 //   - Allowed commands run as they would without the guard.
 
@@ -245,7 +246,9 @@ func newFx(t *testing.T) *fx {
 		cfg.WriteString("\tpushInsteadOf = git@github.com:" + slug + ".git\n\tpushInsteadOf = https://github.com/" + slug + ".git\n")
 	}
 	f.write("gitconfig", cfg.String())
-	f.write("stub/gh", "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\""+tmp+"/gh.log\"\ncat >>\""+tmp+"/gh.stdin\" 2>/dev/null || true\n")
+	f.write("stub/gh", "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\""+tmp+"/gh.log\"\n"+
+		"if [ \"$1 $2\" = \"pr list\" ]; then [ -e \""+tmp+"/gh.fail\" ] && exit 1; cat \""+tmp+"/prs.json\" 2>/dev/null || echo '[]'; exit 0; fi\n"+
+		"cat >>\""+tmp+"/gh.stdin\" 2>/dev/null || true\n")
 	f.write("stub/sudo", "#!/bin/sh\necho 'sudo is not run in the tests' >&2\nexit 1\n")
 	for _, s := range []string{"stub/gh", "stub/sudo"} {
 		if err := os.Chmod(filepath.Join(tmp, s), 0o755); err != nil {
@@ -298,6 +301,29 @@ func (f *fx) mainAndWorktree() {
 	f.git("-C", f.repo, "checkout", "-q", "main")
 	f.wt = filepath.Join(f.tmp, "wt")
 	f.git("-C", f.repo, "worktree", "add", "-q", f.wt, "feature/x")
+}
+
+// prs makes `gh pr list` answer with the open pull requests given as
+// "<owner/name>:<head branch>:draft|ready", whatever it is asked.
+func (f *fx) prs(list ...string) {
+	var out []map[string]any
+	for _, p := range list {
+		parts := strings.Split(p, ":")
+		out = append(out, map[string]any{"isDraft": parts[2] == "draft", "headRefName": parts[1],
+			"headRepository": map[string]any{"nameWithOwner": parts[0]}})
+	}
+	data, err := json.Marshal(out)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	f.write("prs.json", string(data))
+}
+
+// rewound moves REPO's feature/x off what the remote has, as a rebase does.
+func (f *fx) rewound() {
+	f.n++
+	f.git("-C", f.repo, "reset", "-q", "--hard", "origin/feature/x~1")
+	f.git("-C", f.repo, "commit", "-q", "--allow-empty", "-m", "rebased work "+strconv.Itoa(f.n))
 }
 
 // newRepo makes a repository at TMP/name on main with origin url.
@@ -482,8 +508,81 @@ var guardTests = []struct {
 		f.git("-C", f.repo, "branch", "develop", "main")
 		f.guard(`git push origin develop`).deny()
 	}},
-	{"force push is denied", func(f *fx) {
+	{"--force-with-lease without a PR is denied", func(f *fx) {
 		f.guard(`git push --force-with-lease origin feature/x`).deny()
+	}},
+	{"--force-with-lease to a branch whose open PR is a draft is allowed", func(f *fx) {
+		f.prs("me/template:feature/x:draft")
+		f.rewound()
+		f.guard(`git push --force-with-lease origin feature/x`).allow()
+		f.rewound()
+		f.guard(`git push --force-with-lease=feature/x origin feature/x`).allow()
+		f.rewound()
+		f.guard(`git push --force-with-lease --force-if-includes`).allow()
+	}},
+	{"a draft PR does not allow --force, -f, a +refspec or a forced refspec in the config", func(f *fx) {
+		f.prs("me/template:feature/x:draft")
+		f.rewound()
+		f.guard(`git push --force origin feature/x`).deny()
+		f.guard(`git push -f origin feature/x`).deny()
+		f.guard(`git push origin +feature/x`).deny()
+		f.guard(`git push --force-with-lease --force origin feature/x`).deny()
+		f.guard(`git -c remote.origin.push=+refs/heads/feature/x:refs/heads/feature/x push origin`).deny()
+	}},
+	{"--force-with-lease is denied when the branch's PR is ready, missing or cannot be checked", func(f *fx) {
+		f.rewound()
+		f.prs("me/template:feature/x:ready")
+		f.guard(`git push --force-with-lease origin feature/x`).deny()
+		f.prs("me/template:feature/x:draft", "me/template:feature/x:ready")
+		f.guard(`git push --force-with-lease origin feature/x`).deny()
+		f.prs()
+		f.guard(`git push --force-with-lease origin feature/x`).deny()
+		f.prs("other/template:feature/x:draft")
+		f.guard(`git push --force-with-lease origin feature/x`).deny()
+		f.prs("me/template:feature/x:draft")
+		f.write("gh.fail", "")
+		f.guard(`git push --force-with-lease origin feature/x`).deny()
+	}},
+	{"--force-with-lease is judged by the branch it updates, not the one it names first", func(f *fx) {
+		f.prs("me/template:feature/x:draft")
+		f.guard(`git push --force-with-lease origin feature/x:feature/y`).deny()
+		f.guard(`git push --force-with-lease origin HEAD:refs/heads/feature/y`).deny()
+		f.prs("me/template:feature/y:draft")
+		f.guard(`git push --force-with-lease origin feature/x`).deny()
+		f.guard(`git push --force-with-lease origin feature/x:feature/y`).allow()
+	}},
+	{"--force-with-lease to another remote asks that remote's repository", func(f *fx) {
+		f.prs("me/template:feature/x:draft")
+		f.git("-C", f.repo, "remote", "add", "fork", "git@github.com:work/app.git")
+		f.git("-C", f.repo, "update-ref", "refs/remotes/fork/feature/x", "refs/remotes/origin/feature/x")
+		f.rewound()
+		f.guard(`git push --force-with-lease fork feature/x`).deny()
+		f.prs("work/app:feature/x:draft")
+		f.guard(`git push --force-with-lease fork feature/x`).allow()
+		if log, _ := os.ReadFile(filepath.Join(f.tmp, "gh.log")); !strings.Contains(string(log), "pr list -R github.com/work/app --head feature/x ") {
+			f.t.Errorf("gh was not asked for work/app's feature/x on github.com: %q", log)
+		}
+	}},
+	{"--force-with-lease on a line that changes PATH is denied", func(f *fx) {
+		f.prs("me/template:feature/x:draft")
+		f.rewound()
+		f.guard(`PATH=/opt/x:$PATH git push --force-with-lease origin feature/x`).deny()
+		f.guard(`git push --force-with-lease origin feature/x`).allow()
+	}},
+	{"--force-with-lease is judged by the push URL, not the remote's fetch URL", func(f *fx) {
+		f.prs("me/template:feature/x:draft")
+		f.rewound()
+		f.guard(`git -c url.` + f.tmp + `/remote.git.insteadOf=git@github.com:work/app.git -c remote.origin.pushurl=git@github.com:work/app.git push --force-with-lease origin feature/x`).deny()
+		f.guard(`git push --force-with-lease origin feature/x`).allow()
+	}},
+	{"a draft PR does not open the default branch or tags to --force-with-lease", func(f *fx) {
+		f.prs("me/template:main:draft", "me/template:v1:draft")
+		f.git("-C", f.repo, "checkout", "-q", "main")
+		f.guard(`git push --force-with-lease origin main`).deny()
+		f.git("-C", f.repo, "tag", "v1")
+		f.guard(`git push origin v1`).allow()
+		f.git("-C", f.repo, "tag", "-f", "v1", "HEAD~1")
+		f.guard(`git push --force-with-lease=refs/tags/v1:"$(git rev-parse HEAD)" origin v1`).deny()
 	}},
 	{"force and delete bundled with other short options or abbreviated are denied", func(f *fx) {
 		for _, c := range []string{
@@ -491,6 +590,7 @@ var guardTests = []struct {
 			`git push -qd origin feature/x`,
 			`git push --del origin feature/x`,
 			`git push --forc origin feature/x`,
+			`git push --force-w origin feature/x`,
 			`git push --mir origin`,
 			`git push --branches origin`,
 		} {
