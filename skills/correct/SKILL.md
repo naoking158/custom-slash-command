@@ -1,6 +1,6 @@
 ---
 name: correct
-description: Find mistakes agents keep repeating in a target repository and encode structural fixes (architecture -> types -> lint/CI -> tests -> docs last), proving each new check fails on a real past mistake. Use for /my:correct or recurring repo mistakes (再発防止, 構造で防ぐ). Do NOT use for my:* toolkit bugs (use /my:learn and /my:retro).
+description: Find mistakes agents keep repeating in a target repository and encode structural fixes (architecture -> types -> lint/CI -> tests -> docs last), proving each new check fails on a real past mistake. Use for /my:correct or recurring repo mistakes (再発防止, 構造で防ぐ). Not for my:* toolkit bugs (use /my:learn and /my:retro).
 argument-hint: "[--since <Nd|YYYY-MM-DD>] [--dry-run] [<repo path>]"
 disable-model-invocation: true
 ---

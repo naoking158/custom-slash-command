@@ -51,7 +51,7 @@ Edit only the target `verify-<app>/` directory: its `SKILL.md`, `features/`, and
 
    A **product regression** goes in the report, not in this PR.
 
-6. **Ship or stop.** `changed`: re-read every changed file. For a repository skill, open one PR that touches only `verify-<app>/` (`gh pr create --draft` when the mode is `strict`). For a personal skill there is nothing to open a PR against: keep the edits in place and show `diff -ru <copy> <skill dir>` in the reply. `clean` or `blocked`: no PR.
+6. **Ship or stop.** `changed`: for a repository skill, open one PR that touches only `verify-<app>/` (`gh pr create --draft` when the mode is `strict`). For a personal skill there is nothing to open a PR against: keep the edits in place and show `diff -ru <copy> <skill dir>` in the reply. `clean` or `blocked`: no PR.
 
 Keep run notes (features covered, unreachable prerequisites, confirmed drift, outcome) under `${TMPDIR:-/tmp}`; never commit them.
 

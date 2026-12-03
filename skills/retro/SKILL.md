@@ -31,7 +31,7 @@ source "${CLAUDE_SKILL_DIR}/../../scripts/lib/toolkit.sh"
 toolkit_repo="$(resolve_toolkit_repo)" || true
 ```
 
-If empty, print the guidance below and STOP — never guess the repo from
+If empty, print the guidance below and stop; do not guess the repo from
 `$PWD` or any cwd-derived path:
 
 ```
@@ -78,7 +78,7 @@ Exit status:
   at the top of the proposals and the report. Step 3 marks no cluster as
   already fixed, so nothing is archived on stale data. Step 6 runs the
   script again first and stops if the fetch still fails.
-- 2: show its message and STOP. Retro needs a Git checkout with an origin
+- 2: show its message and stop. Retro needs a Git checkout with an origin
   to judge signals and to open pull requests.
 
 ## Step 2 — Gather signals
