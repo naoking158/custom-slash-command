@@ -22,8 +22,7 @@
 # repository (fixture.sh) with:
 #   - MY_TOOLKIT_DATA and ~/.claude/my-toolkit pointing at <out>/data, so the
 #     Stop hook and the skills do not write the real toolkit data; it holds
-#     copies of orca.conf and autonomy.conf and a draft-only PdM config whose
-#     workspace is <out>/pdm-workspace;
+#     copies of orca.conf and autonomy.conf;
 #   - an `orca` on PATH that always fails, so nothing starts Orca workers;
 #   - --settings with the allow rules scripts/install.sh adds to agy (the
 #     plugin's orca/settings/agy.permissions.json, autopilot's state, and on a
@@ -172,9 +171,6 @@ out="$(cd "$out" && pwd -P)"
 for f in orca.conf autonomy.conf; do
   [ -f "$HOME/.claude/my-toolkit/$f" ] && cp "$HOME/.claude/my-toolkit/$f" "$out/data/"
 done
-mkdir -p "$out/data/pdm" "$out/pdm-workspace"
-printf '# PdM Config\nupdated: %s\n\n## workspace\npath: %s\n\n## backlog\ndestination: draft-only\n\n## digest\ndefault_window: 24h\ndelivery: file\n' \
-  "$(date +%F)" "$out/pdm-workspace" >"$out/data/pdm/config.md"
 printf '#!/bin/sh\necho "orca: disabled by agy-smoke" >&2\nexit 1\n' >"$out/stub/orca"
 chmod +x "$out/stub/orca"
 make_home "$out/home" "$plugin" "$out/data"

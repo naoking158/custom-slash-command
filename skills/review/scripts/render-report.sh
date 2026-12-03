@@ -51,7 +51,7 @@ mkdir -p "$(dirname "$OUT")"
 # there is no per-finding subshell loop to get the severity grouping wrong.
 jq -r '
 # Checklists that name the artifact type rather than a review perspective.
-def content_type_lists: ["spec.md","plan.md","prd.md","product-spec.md","commit.md","pr.md"];
+def content_type_lists: ["spec.md","plan.md","commit.md","pr.md"];
 
 def finding_lines:
   ["- **[\(.id)]** \(.title)",

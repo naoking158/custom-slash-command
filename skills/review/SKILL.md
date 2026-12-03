@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review an artifact (spec, plan, code, commit, PR, PRD) against perspective checklists and write a review report. Use for any request to review, critique, or verify a document or a change — self-review and adversarial checks included — whether it is phrased in English or Japanese (レビュー, 検証).
+description: Review an artifact (spec, plan, code, commit, PR) against perspective checklists and write a review report. Use for any request to review, critique, or verify a document or a change — self-review and adversarial checks included — whether it is phrased in English or Japanese (レビュー, 検証).
 argument-hint: "[perspective:]<target> [--no-screen] [--report-dir <dir>] [--since <sha>]  e.g. code:user-auth, commit:abc1234, pr:current"
 context: fork
 agent: reviewer
@@ -37,8 +37,6 @@ Target:
 |---------|--------|
 | `spec:{id}` | `docs/specs/{id}.md` |
 | `plan:{id}` | search `docs/plans/*/{id}.md` |
-| `prd:{id}` | `docs/prd/{id}.md` (run from the PdM workspace) |
-| `pspec:{id}` | `docs/product-specs/{id}.md` (run from the PdM workspace) |
 | `code:{id}` | **diff first**: `git -c core.quotepath=false diff` of the work done for `{id}` (uncommitted changes, or commits referencing `{id}`); fall back to the files listed in the plan's Affected Files only if no diff exists |
 | `commit:{hash|range}` | `git -c core.quotepath=false show {hash}` / `… diff {range}` |
 | `pr:{number|current}` | `gh pr diff {number}` (`current` → no argument) |
@@ -115,15 +113,13 @@ another branch, no creating or deleting branches, no `git stash`, `git merge`,
 
 From `${CLAUDE_SKILL_DIR}/checklists/`:
 
-1. Content-type checklist: `spec.md` for specs, `plan.md` for plans,
-   `prd.md` for PRDs, `product-spec.md` for `pspec:` targets.
+1. Content-type checklist: `spec.md` for specs, `plan.md` for plans.
 2. Perspective checklist, if a perspective was given (`fe.md`, `be.md`,
    `security.md`, `perf.md`, `doc.md`, `maint.md`). For code targets with no
    explicit perspective, pick by file type (frontend files → fe, server code →
    be, otherwise maint).
 3. `maint.md` is added automatically unless the perspective is `security` or
-   `perf`, or the target is a PdM doc (`prd:` / `pspec:`) — code
-   maintainability items don't apply there.
+   `perf`.
 4. `commit:` / `pr:` targets additionally load `commit.md` / `pr.md`.
 
 Checklist items are tagged with their default severity. A checklist is a
@@ -260,7 +256,7 @@ For doc targets, and for diff targets run with `--no-screen`. (Diff targets
 that went through Step 3 already have their report and skip this step.)
 
 - Output: `{out}.md`, where `{type}` ∈
-  `specs | plans | code | commits | prs | research | changes | prd | product-specs`.
+  `specs | plans | code | commits | prs | research | changes`.
   (`commit:` targets use the short hash as `{id}`, a range `{from7}..{to7}`;
   `pr:` targets the number.)
 - Structure: `${CLAUDE_SKILL_DIR}/template.md`. Keep its `## Overall Assessment`
