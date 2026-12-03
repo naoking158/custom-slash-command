@@ -50,7 +50,7 @@ For every task, in order:
 6. **Review and fix.** Run the `my:review` skill with `pr:<number> --no-screen --report-dir <absolute path of $S/reviews>`: the review runs in the session's directory, not in the worktree, and its report belongs with the run's state, not in anyone's checkout. Every review leaves its own report, named after the head it read (`prs/<number>-<head7>.md`); a `decisions.tsv` row that rests on a review names the `output_path` it returned as its evidence. Fix every Critical/High finding, push, and review again — at most 2 fix rounds. Critical/High still open after the second round → do not merge: log the task `stopped` and list the PR under "Waiting on a human". Never cite finding IDs or report paths in commits or PR text.
 
    **Merge only a reviewed head** (ship; a stack carries verdicts over by §2's rules). The head you merge is one a review read in full, or one whose change since such a head a delta review read, and every review on that path passed. A commit added after the last review breaks this, whatever it fixes:
-   - Medium/Low: fix them within a fix round when that is cheap. One the last review found is either left out and listed in `progress.md` (in `$R/found.md` when it lies outside the task), or fixed and then reviewed once by a delta review, `pr:<number> --no-screen --since <last reviewed head> --report-dir <same>`, which is not a fix round. When that review finds Critical/High, do not merge: log the task `stopped` and list the PR under "Waiting on a human".
+   - Medium/Low: fix only the ones the review recommends (the change does not do what was asked, or the PR body is false), in one round, and review that fix once by a delta review, `pr:<number> --no-screen --since <last reviewed head> --report-dir <same>`, which is not a fix round. List the rest in `progress.md` (in `$R/found.md` when it lies outside the task) without fixing them, including the Medium/Low that delta review finds. When that review finds Critical/High, do not merge: log the task `stopped` and list the PR under "Waiting on a human".
    - A commit pushed to turn CI green (step 7) is such a commit too: review it the same way, by a delta review when it follows the last reviewed head, else in full. When the delta review asks for a full review (the range holds a merge), run a full one; neither counts as a fix round.
    - Step 7 checks this with `reviewed-head.sh` before it merges.
 7. **Land.**
@@ -74,18 +74,17 @@ For every task, in order:
 
 Keep each PR to its task. When you notice something worth improving that the current task does not need, do not fix it in this PR; route it:
 
-- **The repository's code** (a smell, a missing test, dead code, a confusing name outside the diff): append it to `$R/found.md` with this goal's slug, location, why it matters, and a size guess (S/M/L). A repository-local `verify-<app>` skill counts as repository code.
+- **The repository's code** (a smell, a missing test, dead code, a confusing name outside the diff): append it to `$R/found.md` with this goal's slug, location, why it matters, and a size guess (S/M/L). Do not turn `found.md` rows into tasks: an unrequested PR costs the user review time. They go in the final report. A repository-local `verify-<app>` skill counts as repository code.
 - **A `my:*` asset** (this skill, `my:review`, `my:verifier`, the guard): run `/my:learn` with the category and target, then keep going. `/my:retro` decides on the change later with the user.
 - **Any other tool outside the repository** (a personal skill, global settings): record it under `## Tool friction` in `progress.md`.
 
-This routing also applies to follow-up work done in the same session after the final report. Before ending, check that each item you noticed went to `found.md`, `## Tool friction`, or `/my:learn`, not only into the report.
+This routing also applies to follow-up work done in the same session after the final report.
 
 Never edit toolkit skills, personal skills, settings or CLAUDE.md during a run: the run's own rules must not change under it.
 
 ## 2. Mode rules
 
 **ship**
-- When the goal's tasks are done and budget remains, take open `found.md` rows that sit inside the scope, whichever goal recorded them, as further tasks through the same loop, smallest and highest-value first; add each to the Tasks table of `goal.md` first, so its `#` is its `task_id`. Mark each row as done (PR), skipped (why) or left.
 - Fix forward: after each merge, wait for the default branch's CI on the merge commit: the same `wait-ci.sh`, in the background, with the sha from `gh pr view <n> -R <owner/name> --json mergeCommit -q .mergeCommit.oid`. If it goes red (exit 1), the next task is fixing it (or `git revert` of the culprit through a PR) before anything else.
 - Never create tags or releases, and never push to the default branch directly; everything lands through a PR.
 
@@ -94,7 +93,6 @@ Never edit toolkit skills, personal skills, settings or CLAUDE.md during a run: 
 - Carry verdicts over by patch-id: before and after that merge, run `"${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/my}/scripts/lib/patch-id.sh" "$(git merge-base <parent branch> HEAD)" HEAD`. Run the tests after every merge. The same id, when the PR shares no file with what the merge brought in (`git diff --name-only HEAD^1 HEAD` after the merge, against `git diff --name-only <parent branch>...HEAD`), means the PR's own change is unchanged: keep its earlier verify and review verdicts and log both ids in `decisions.tsv`. A different id or a shared file means verify and review it again.
 - At most 5 open PRs in one stack. At the cap, stop.
 - Verification is serial (one app stack at a time); do not run tasks in parallel.
-- Do not turn `found.md` rows into PRs: an unrequested PR in the stack costs the user review time. They go in the final report.
 
 ## 3. Stop conditions
 
