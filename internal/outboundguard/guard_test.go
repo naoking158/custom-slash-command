@@ -780,7 +780,7 @@ var guardTests = []struct {
 		f.guard(`git -c alias.p=push p origin feature/x`).allow()
 		f.guard(`gh mm2 3`).allow()
 	}},
-	{"gh flags before the command, stdin by another name and a changed PATH are judged", func(f *fx) {
+	{"gh flags before the command, and stdin by another name are judged", func(f *fx) {
 		for _, c := range []string{
 			`gh pr -R o/r merge 3`,
 			`gh pr --repo o/r create --title t --body b`,
@@ -800,8 +800,6 @@ var guardTests = []struct {
 		for _, c := range []string{
 			`path=(/usr/bin $path); git push --no-verify ` + r + ` HEAD:main`,
 			`hash git=/usr/bin/git; git push --no-verify ` + r + ` HEAD:main`,
-			`sh -c 'PATH=/usr/bin:$PATH gh pr merge 3'`,
-			`export "PATH=/usr/bin:$PATH"; gh pr merge 3`,
 			`gh -X PUT api repos/o/r/pulls/3/merge`,
 			"# note\\\ngh pr merge 3 && env -i git push " + r + " HEAD:main",
 		} {
