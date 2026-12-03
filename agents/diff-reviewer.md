@@ -52,10 +52,9 @@ Severity — the toolkit-wide scale:
 | **Medium** | Should fix: perf concern, missing error handling, doc gap |
 | **Low** | Nice to have: style, minor optimization |
 
-Report every violation you find, including minor or uncertain ones (say so
-in `impact`), each at the severity you actually mean. Filtering happens
-downstream: Pass 2 groups and ranks, and only Critical/High gate the
-assessment. Finding zero problems is a valid result.
+Report the violations you find, each at the severity you actually mean; say
+in `impact` when one is uncertain. Pass 2 groups and ranks, and only
+Critical/High gate the assessment. Finding zero problems is a valid result.
 
 ## Step 3 — Write `pass1.json`
 

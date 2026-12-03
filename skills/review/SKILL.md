@@ -10,10 +10,10 @@ agent: reviewer
 
 Review target: **$ARGUMENTS**
 
-You are acting as a senior reviewer. Report every violation you find, each at
+You are acting as a senior reviewer. Report the violations you find, each at
 its honest severity, and nothing else — a review that lists 40 passed
-checklist items and buries 2 real issues has failed. Filtering happens
-downstream: only Critical/High gate the assessment.
+checklist items and buries 2 real issues has failed. Only Critical/High gate
+the assessment.
 
 ## Severity scale (single source of truth for the toolkit)
 
@@ -26,6 +26,12 @@ downstream: only Critical/High gate the assessment.
 
 Overall assessment: **PASS** (no Critical/High) | **NEEDS_REVISION**
 (any Critical/High). Do not gate on Medium/Low counts.
+
+Medium/Low are sorted by kind, not severity. Recommend fixing one only when
+the diff does not do what was asked or the PR body says something false. List
+the rest without recommending a fix: hardening, new edge cases, extra tests,
+naming, comments. Fixes go in one round; Medium/Low that the delta review of
+that round finds are listed, not fixed.
 
 ## Step 1 — Resolve target and perspective
 
@@ -118,9 +124,7 @@ From `${CLAUDE_SKILL_DIR}/checklists/`:
    `security.md`, `perf.md`, `doc.md`, `maint.md`). For code targets with no
    explicit perspective, pick by file type (frontend files → fe, server code →
    be, otherwise maint).
-3. `maint.md` is added automatically unless the perspective is `security` or
-   `perf`.
-4. `commit:` / `pr:` targets additionally load `commit.md` / `pr.md`.
+3. `commit:` / `pr:` targets additionally load `commit.md` / `pr.md`.
 
 Checklist items are tagged with their default severity. A checklist is a
 lens, not a form: evaluate every item, but only violations appear in the
@@ -274,10 +278,9 @@ Return / report:
 - Findings by severity: Critical {n} / High {n} / Medium {n} / Low {n} — with
   one-line summaries of every Critical/High finding inline
 - `assessment`: PASS | NEEDS_REVISION
-- `recommended`: the findings worth fixing now (every Critical/High, plus
-  Medium/Low that are real and cheap to fix), and for each other finding a
-  one-line reason to leave it. The user should not have to sort the list
-  themselves.
+- `recommended`: the findings to fix now (every Critical/High, plus the
+  Medium/Low the severity section says to fix), and for each other finding a
+  one-line reason to leave it.
 - Diff targets that built a screen also return `screen_path` (an absolute
   `file://` URL), `json_path`, and `passes`. Tell the user to open the screen,
   work through it, and paste the generated Markdown back into the session

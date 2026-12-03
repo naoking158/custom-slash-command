@@ -28,7 +28,6 @@ Note: this entire checklist is web-frontend oriented; skip it when the project h
 - [M] 単一責任の原則
 - [M] Props の型定義
 - [L] 適切なコンポーネント分割
-- [L] 再利用性考慮
 
 ## State Management
 - [M] 適切な状態スコープ

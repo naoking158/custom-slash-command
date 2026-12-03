@@ -25,7 +25,7 @@ Report violations only; severity tags are defaults, adjust with justification.
 - [C] セキュリティ上の懸念なし
 
 ## Testing
-- [H] 新規テストの追加
+- [H] 挙動の変化にテストがある (挙動が変わらない変更には求めない)
 - [M] 既存テストの更新 (該当時)
 - [H] CI パイプライン通過
 - [M] 手動テスト完了
