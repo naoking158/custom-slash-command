@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # git shim — put first on PATH by session-start-guard.sh (Claude Code) and by
 # install.sh (Antigravity). bin/my-toolkit judges the call (the push options
-# that force, delete or skip the hooks, read after aliases) and runs the real
+# that force without a lease, delete or skip the hooks, read after aliases;
+# a push given --force-with-lease is left to the pre-push hook, which allows
+# it only for a branch whose PR is a draft) and runs the real
 # git, the first one on PATH that is no checkout's shim (any script that
 # hands the call to `git-shim "$0"`), with core.hooksPath set to the guard's
 # hooks directory after the call's own -c options, so that the guard's

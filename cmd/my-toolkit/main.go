@@ -79,7 +79,13 @@ func main() {
 			deny("git の検査用 hook を " + hooks + " に置けない: " + err.Error())
 		}
 		shim(outboundguard.GitPath, args, func(c *outboundguard.Call) string {
-			return outboundguard.JudgeGit(c, outboundguard.GitPath)
+			reason, lease := outboundguard.JudgeGit(c, outboundguard.GitPath)
+			if lease {
+				os.Setenv(outboundguard.LeaseEnv, "1")
+			} else {
+				os.Unsetenv(outboundguard.LeaseEnv)
+			}
+			return reason
 		}, outboundguard.ShimArgs(args, hooks))
 	case "git-hooks":
 		if len(os.Args) != 3 {
@@ -184,6 +190,7 @@ func hook(name string, args []string) {
 	reason := ""
 	switch name {
 	case "pre-push":
+		outboundguard.GhPath = outboundguard.RealProgram("gh", os.Getenv("PATH"))
 		reason = outboundguard.JudgePrePush(c, e)
 	case "commit-msg":
 		reason = outboundguard.JudgeCommitMsg(c, e)

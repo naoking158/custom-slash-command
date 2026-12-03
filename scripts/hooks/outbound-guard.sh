@@ -23,17 +23,23 @@
 #       and standard input it reads. --attach images are not read; their alt
 #       text and file name, which go in the body, are.
 #     - A gh alias is expanded first; a shell alias runs gh through the shim.
-#   - The git shim (scripts/hooks/shims/git) denies push options that force,
-#     delete, push every branch or skip the hooks (--force*, --mirror, --all,
-#     --branches, --delete, --prune, --no-verify, +refspec, :refspec), read
-#     after the call's aliases, and send-pack / http-push, which push without
-#     the hooks. It runs git with core.hooksPath set to the guard's hooks
-#     directory after the call's own -c options.
+#   - The git shim (scripts/hooks/shims/git) denies push options that force
+#     without a lease, delete, push every branch or skip the hooks (--force,
+#     -f, --mirror, --all, --branches, --delete, --prune, --no-verify,
+#     +refspec, :refspec), read after the call's aliases, and send-pack /
+#     http-push, which push without the hooks. It runs git with
+#     core.hooksPath set to the guard's hooks directory after the call's own
+#     -c options, and with MY_GUARD_FORCE_WITH_LEASE=1 when the push is given
+#     --force-with-lease.
 #   - git's pre-push hook denies what the push really sends: a deleted branch,
-#     a ref the remote has that the push would rewind (force), a branch of the
-#     default name (main, master, refs/remotes/<remote>/HEAD), and a commit
-#     message, of a commit no remote-tracking branch holds yet, that cites
-#     local artifacts as above.
+#     a branch of the default name (main, master, refs/remotes/<remote>/HEAD),
+#     a ref the remote has that the push would rewind unless the push is
+#     given --force-with-lease, and a commit message, of a commit no
+#     remote-tracking branch holds yet, that cites local artifacts as above.
+#     A push given --force-with-lease goes only to branches (never tags)
+#     whose open pull requests in the remote's GitHub repository, asked of
+#     the real gh by the branch the push updates, are all drafts, at least
+#     one; it is denied when gh fails or the repository is unknown.
 #   - git's commit-msg hook applies the same leak check to the message.
 #   The repository's own hook of each name runs after the guard's, with the
 #   same arguments and input. The guard's hooks directory is made read-only
@@ -83,6 +89,7 @@
 #           API) is denied; PRs stay drafts for a human to land.
 #   ship:   non-draft PRs, `gh pr ready` and `gh pr merge` are allowed. Pushes
 #           to the default branch, force pushes and the leak checks still apply.
+#   Both modes allow --force-with-lease to a branch whose PR is a draft.
 #
 # Emits a PreToolUse permissionDecision JSON on stdout when it objects;
 # stays silent (allow by default) otherwise. Never exits non-zero. A shim or
