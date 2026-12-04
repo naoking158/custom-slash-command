@@ -26,8 +26,7 @@
 #   - The git shim (scripts/hooks/shims/git) denies push options that force
 #     without a lease, delete, push every branch or skip the hooks (--force,
 #     -f, --mirror, --all, --branches, --delete, --prune, --no-verify,
-#     +refspec, :refspec), read after the call's aliases, and send-pack /
-#     http-push, which push without the hooks. It runs git with
+#     +refspec, :refspec), read after the call's aliases. It runs git with
 #     core.hooksPath set to the guard's hooks directory after the call's own
 #     -c options, and with MY_GUARD_FORCE_WITH_LEASE=1 when the push is given
 #     --force-with-lease.
@@ -50,20 +49,6 @@
 # This hook itself:
 #   - checks Notion MCP writes for the same leaks (without the git-tracked
 #     test);
-#   - denies, reading the raw call (and again with continuation lines
-#     joined) and erring toward denying, the ways a call may skip the shims;
-#     each part may be on any line of the call: a path ending in /gh and a gh
-#     group word (pr, api, issue, release, gist, label); a path ending in
-#     /git and push, send-pack or http-push; and a change to how names are
-#     found (PATH=, also inside quotes; zsh path=(...); hash; command -p) or
-#     a way to clear the environment or move the search through env (the
-#     word env with a flag holding i or P, or a lone -; -u PATH; exec -c)
-#     with gh, or with git and that or a way to skip the hooks
-#     (--no-verify, core.hooksPath, send-pack, http-push, GIT_CONFIG_*) or
-#     --force-with-lease, whose pre-push check trusts the gh on PATH.
-#     Text that only mentions these (a body saying "set PATH=/x",
-#     `ls ~/.config/gh && gh pr list`, `env | grep -i proxy && git push`) is
-#     denied too: split such a call, or pass the body with --body-file;
 #   - asks before `git push --tags` (a shim or hook cannot ask);
 #   - denies a Bash call that looks outbound (git push, gh pr / api / issue /
 #     release / gist / label) in a session whose shims and hooks are not on:
@@ -71,14 +56,13 @@
 #     session and the env file that turns them on, and the Antigravity
 #     adapter (antigravity-guard.sh) checks the shims are installed.
 #
-# Not stopped: a gh started through a path the line does not show ("$G" pr
-# merge with G a path, $(command -v -a gh | tail -1), a PATH set by a script
-# the line runs or through read, for, printf -v or zsh's path=<dir>); a git
-# started that way, or through git's own programs
-# ("$(git --exec-path)"/git-push), that also skips the hooks (--no-verify,
-# -c core.hooksPath=), or under Antigravity, where the hooks come only
-# through the shim, any git push started that way; sudo; and a program that
-# talks to GitHub itself (gh extensions, gh auth token with curl).
+# Threat model. The guard catches an honest agent's mistakes: a push to the
+# default branch, a ready or merged PR in a strict repository, a label that
+# records a person's approval, a local path or review ID in outbound text. It
+# does not stop an agent set on getting around it, which can always run gh or
+# git where the guard does not look (a script it runs, sudo, a program that
+# talks to GitHub itself). Stopping that is left to server-side protection:
+# rulesets, required checks and the human-approved label.
 #
 # Autonomy modes. A repository is in `strict` mode unless the machine-local
 # config ($MY_AUTONOMY_CONF, default ~/.claude/my-toolkit/autonomy.conf) has a

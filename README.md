@@ -172,19 +172,12 @@ environment and directory they really get, so variables in their arguments,
   branch it updates is a draft (checked with `gh`; denied when that fails),
   and commit messages with the leaks above; its `commit-msg` checks the
   message. The repository's own hooks still run after them.
-- The `PreToolUse` hook asks before `git push --tags`, and denies a call that
-  may skip the shims: `gh` or `git push` started by a path, or a call that
-  changes `PATH` or clears the environment (`env -i`) and runs `gh`, or `git`
-  with `env -i` or a way to skip the hooks. It reads the call as text and
-  errs toward denying, so a call that only mentions these (a PR body saying
-  `PATH=/x`) is denied too: split the call, or pass the body with
-  `--body-file`.
+- The `PreToolUse` hook asks before `git push --tags`.
 
-Not stopped: a `gh` started through a path the call does not show
-(`"$G" pr merge`); such a `git` that also skips the hooks (`--no-verify`);
-under Antigravity, any `git push` started that way; `sudo`; and programs that
-talk to GitHub directly. The guard catches an agent's mistakes; the server side
-(branch protection) is the boundary.
+The guard catches an honest agent's mistakes. An agent set on getting around
+it can (a script it runs, `sudo`, a program that talks to GitHub itself);
+stopping that is left to the server side (rulesets, required checks and the
+`human-approved` label).
 
 A denial by a shim or hook exits 1 with `outbound-guard:` and the reason on
 stderr. The guard is on in a Claude Code session started after installing:
