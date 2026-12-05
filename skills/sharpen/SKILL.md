@@ -21,7 +21,7 @@ Answer each, with specifics from this repository:
 
 1. **What would an expert also check?** The questions the request does not ask but the answer depends on: the callers, the edge cases, the data that already exists, how it fails today, what changed recently around it.
 2. **Which sources are rawest?** The first-hand material to read before any summary: real logs, real rows, the git history and the PR discussion, the library's source rather than its docs, the failing request rather than a description of it. Name them (paths, commands, queries).
-3. **Which methods and tools?** The concrete way to do it: reproduce first, bisect, a throwaway prototype, a script that checks every case. Point to the toolkit's skills where they fit: `/my:architect` before crossing a boundary, `/my:interrogate` for a risky diff.
+3. **Which methods and tools?** The concrete way to do it: reproduce first, bisect, a throwaway prototype, a script that checks every case. Point to the toolkit's skills where they fit: `/my:how` for an unfamiliar area, `/my:why` for history, `/my:blast-radius` for a change's reach, `/my:architect` before crossing a boundary, `/my:interrogate` for a risky diff.
 4. **What proves it right?** A check that does not rest on the agent's own report: a command's output, a test that fails before and passes after, a screen in the real app, a number from the real data.
 
 ## 3. Settle what can be settled

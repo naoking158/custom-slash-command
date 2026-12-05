@@ -20,6 +20,8 @@ From the code, map everything the change touches, with `file:line` for each:
 - The persistence and process boundaries: tables, caches, queues, files, RPCs. Who writes each, who reads it.
 - The old paths the change could replace.
 
+When the area is unfamiliar, `/my:how` first. When the reach is unclear, `/my:blast-radius`.
+
 ## 2. Sketch two designs
 
 Two designs that differ in structure, not in naming. Design A is the minimal one: it adds nothing the request does not need. Design B names the axis of §3 on which it differs from A. For each:
