@@ -4,6 +4,10 @@
 - Worktree: {path}
 - Started: {YYYY-MM-DD HH:MM}
 
+## Request
+
+{The user's request in their own words, quoted as given.}
+
 ## Purpose
 
 {Why this goal matters, in one or two sentences.}
