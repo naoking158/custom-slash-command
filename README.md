@@ -2,9 +2,8 @@
 
 A Claude Code **plugin** for working with autonomous agents: a review skill
 with a diff review screen, an independent verifier agent, adversarial and
-trail-audit agents, code-reading skills (how / why / blast-radius), skills
-for before (sharpen / architect) and after (babysit / interrogate) a change,
-a generator and upkeep pass for app verification skills, an outbound guard
+trail-audit agents, skills for before (sharpen / architect) and after
+(babysit / interrogate) a change, a generator and upkeep pass for app verification skills, an outbound guard
 (git and gh shims and git hooks) for pushes and outbound text,
 a session-knowledge loop (learn / retro / eval-skill), working principles,
 and path-triggered language rules.
@@ -99,9 +98,6 @@ Guardrails:
 |-------|---------|--------|
 | `/my:autopilot` | Work toward a goal unattended: small PRs, each verified, AI-reviewed and fixed; merged on green in ship mode, stacked as drafts otherwise | PRs + `~/.local/state/autopilot/` log |
 | `/my:review` | Checklist review of specs/plans/code/commits/PRs | `docs/reviews/{type}/` |
-| `/my:how` | Explain how part of a codebase works before changing it | answer with file references |
-| `/my:why` | Explain why code is the way it is, from the commit and PR record | answer with citations |
-| `/my:blast-radius` | Find what a change could break outside its diff, and prove it safe by running code | report |
 | `/my:create-verification-skill` | Generate a `verify-<app>` skill that launches an app and drives it like a user | `.claude/skills/verify-<app>/` |
 | `/my:maintain-verification-skill` | Check a `verify-<app>` skill and its feature map against the source and the live app, and fix the drift | one PR (repository skill) or a diff (personal skill) |
 | `/my:sharpen` | Deepen a task before it starts: what an expert would also check, the rawest sources, the methods, an objective bar; does not do the task | rewritten request + goal text for `/my:autopilot` |
@@ -450,7 +446,6 @@ custom-slash-command/
 │   │                              #   scripts/ (diff-hunks, build-screen, render-report),
 │   │                              #   assets/review-screen.html
 │   ├── autopilot/                 # + goal-template.md, scripts/ (log-decision, log-task)
-│   ├── how/  why/  blast-radius/
 │   ├── sharpen/  architect/       # before a change
 │   ├── babysit/  interrogate/     # after a change; babysit + references/bot-triage.md
 │   ├── create-verification-skill/ # + references/
