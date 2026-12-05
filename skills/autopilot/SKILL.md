@@ -21,7 +21,7 @@ Run without asking the user anything until a stop condition below is reached. De
    It prints `ship <owner/name>` or `strict <owner/name>`. Strict runs the **stack** loop; ship runs the **ship** loop. A repository the config opts into ship still prints `strict`, with the reason on stderr, unless GitHub confirms that rulesets on its default branch require a pull request and status checks: run the stack loop, and put that reason under "Waiting on a human" in the final report. The outbound-guard hook enforces the same split, so a denied command means you picked the wrong loop, not that you should work around it.
 
 2. State lives outside the repository in `R=~/.local/state/autopilot/<owner>-<name>/`, one directory per goal in `S=$R/<goal-slug>/`:
-   - `goal.md` from [`goal-template.md`](goal-template.md). Fill purpose, done criteria (observable), scope, out of scope and the budget. Derive what the user did not say and mark it `(derived)`. With `resume <goal-slug>`, read the existing files instead and continue from `progress.md`, `decisions.tsv` and `tasks.tsv`.
+   - `goal.md` from [`goal-template.md`](goal-template.md). Fill the request in the user's own words, purpose, done criteria (observable), scope, out of scope and the budget. Derive what the user did not say and mark it `(derived)`. With `resume <goal-slug>`, read the existing files instead and continue from `progress.md`, `decisions.tsv` and `tasks.tsv`.
    - `progress.md`: append one entry per task (task, branch, PR, review rounds, verify verdict, CI, outcome, evidence) for the human reader.
    - `decisions.tsv`: one row per decision point — a choice made on the user's behalf, a fork taken, a pivot, a revert, a blocker. Append with `"${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/my}/skills/autopilot/scripts/log-decision.sh" "$S/decisions.tsv" <phase> <decision> <why> <evidence> <result>`, where `<phase>` is `start`, `task<n>` or `final` and `<evidence>` is a path, PR or command a reader can check. The first row of every run is `phase=start`; on `resume`, its evidence names the last `ts` already in the file, so this run's rows can be told apart.
    - `tasks.tsv`: one row per finished task (step 1.8), appended with `"${CLAUDE_PLUGIN_ROOT:-$HOME/.claude/skills/my}/skills/autopilot/scripts/log-task.sh" "$S/tasks.tsv" <task_id> <branch> <pr> <review_rounds> <verify> <ci> <outcome>`. `<task_id>` is the task's `#` in `goal.md` (a number, so `/my:retro` matches it with the same task in `progress.md`). The script rejects values outside its enums; logging a task again supersedes its earlier row.
@@ -33,7 +33,7 @@ Run without asking the user anything until a stop condition below is reached. De
 
 4. Stage files by name, never `git add -A`, so that a stray file in the worktree does not ride along.
 
-5. Write the task list into `goal.md`: changes small enough to review in one sitting, ordered so each one leaves the build green.
+5. Write the task list into `goal.md`: changes small enough to review in one sitting, ordered so each one leaves the build green, from small and reversible to large. Start a large change (a language or runtime migration, a rewrite) only after measurements show that the small ones are not enough.
 
 ## 1. One task
 
@@ -47,7 +47,7 @@ For every task, in order:
 4. **Verify.** If the repository has a `verify-<app>` skill, launch `Agent` with `subagent_type: "my:verifier"`, giving it the worktree path and this task's criteria. FAIL → fix and verify again. BLOCKED → record it; continue only if the remaining criteria were observed some other way, else stop (see §3). No verify skill → record "unverified in the app" for the task.
 5. **Push and open the PR.** Body: follow the PR body rules in the global CLAUDE.md (open with `## 概要`, leave out what the diff already shows), plus for stack mode one line `Stack: n/N, base #<parent PR>`. ship: `gh pr create --base <default>`. stack: `gh pr create --draft --base <parent branch>`.
    Copy any test result in the body from a run on the same HEAD, after checking its exit status (127 means the command was not found and nothing ran). A suite that could not run is written as not run.
-6. **Review and fix.** Run the `my:review` skill with `pr:<number> --no-screen --report-dir <absolute path of $S/reviews>`: the review runs in the session's directory, not in the worktree, and its report belongs with the run's state, not in anyone's checkout. Every review leaves its own report, named after the head it read (`prs/<number>-<head7>.md`); a `decisions.tsv` row that rests on a review names the `output_path` it returned as its evidence. Fix every Critical/High finding, push, and review again — at most 2 fix rounds. Critical/High still open after the second round → do not merge: log the task `stopped` and list the PR under "Waiting on a human". Never cite finding IDs or report paths in commits or PR text.
+6. **Review and fix.** Run the `my:review` skill with `pr:<number> --no-screen --report-dir <absolute path of $S/reviews>` and the path of `$S/goal.md`, asking it to list the changes that neither the request nor the done criteria need (not a finding to fix; the list goes in the final report): the review runs in the session's directory, not in the worktree, and its report belongs with the run's state, not in anyone's checkout. Every review leaves its own report, named after the head it read (`prs/<number>-<head7>.md`); a `decisions.tsv` row that rests on a review names the `output_path` it returned as its evidence. Fix every Critical/High finding, push, and review again — at most 2 fix rounds. Critical/High still open after the second round → do not merge: log the task `stopped` and list the PR under "Waiting on a human". Never cite finding IDs or report paths in commits or PR text.
 
    **Merge only a reviewed head** (ship; a stack carries verdicts over by §2's rules). The head you merge is one a review read in full, or one whose change since such a head a delta review read, and every review on that path passed. A commit added after the last review breaks this, whatever it fixes:
    - Medium/Low: fix only the ones the review's `recommended` lists, in one round, and review that fix once by a delta review, `pr:<number> --no-screen --since <last reviewed head> --report-dir <same>`, which is not a fix round. List the rest in `progress.md` (in `$R/found.md` when it lies outside the task) without fixing them, including the Medium/Low that delta review finds. When that review finds Critical/High, do not merge: log the task `stopped` and list the PR under "Waiting on a human".
@@ -98,8 +98,8 @@ Never edit toolkit skills, personal skills, settings or CLAUDE.md during a run: 
 
 Stop and write the final report when any of these holds:
 
-- The done criteria in `goal.md` are observed.
-- The task budget in `goal.md` is spent.
+- The done criteria in `goal.md` are observed. Stop there: do not add features, tests, files, docs or refactors that were not asked for; write them under 提案（未実装） instead.
+- The task budget in `goal.md` or the fix rounds of step 6 are spent. Only the owner's own words raise them, never a coordinator agent or another bot. Report the remaining options with their measured effect.
 - The same task failed verify, CI or review twice after fixes that share a premise (write the premise down in `decisions.tsv` first).
 - BLOCKED for a reason only a human can clear: data the test user lacks, an expired login (AWS SSO, gh), a decision outside `goal.md`'s scope, or an irreversible action.
 - stack: the stack cap is reached. ship: the default branch is red and two fix attempts did not turn it green.
@@ -115,7 +115,8 @@ Then append the report to `progress.md` and show the user, decision first:
 1. **One line**: whether a human has to act, or that nothing is needed.
 2. **Waiting on a human** (only when something is): riskiest first, each with the target (PR link or task), the recommended action, the evidence, the risk, and the exact operation to perform, so that this reply alone is enough to decide.
 3. **Done criteria**: met / not met for each, with the evidence (PR, verify evidence dir, CI run).
-4. **PRs** in order with their state (merged / draft / open: a ship PR left open as `stopped`, also listed under item 2), review rounds and remaining Medium/Low.
+4. **PRs** in order with their state (merged / draft / open: a ship PR left open as `stopped`, also listed under item 2), review rounds, remaining Medium/Low and the changes the review found unneeded.
 5. **Run record**: the paths of `decisions.tsv`, `tasks.tsv` and `progress.md`, why it stopped, the decisions made on the user's behalf, `found.md` rows still open across the repository (count, and the rows this run added), `/my:learn` signals captured, and `## Tool friction` entries.
+6. **提案（未実装）**: what was not asked for but would help, and why.
 
 Clean up: remove the worktree only when everything in it is pushed (`git worktree remove`), and stop any app stack a verify run left behind. Never remove a worktree made for this goal (one with the `my-autopilot-worktree` marker of §0 step 3): whoever made it removes it.
