@@ -4,11 +4,9 @@
 architect	add a --verbose flag to calc.sh that prints each operation
 autopilot	add a sub function to calc.sh with a test in test_calc.sh
 babysit	check current
-blast-radius
 correct	--dry-run --since 7d
 create-verification-skill	.
-eval-skill	skills/how
-how	how does calc.sh dispatch its subcommands?
+eval-skill	skills/learn
 interrogate
 learn	--category friction agy smoke test memo
 maintain-verification-skill	.
@@ -19,5 +17,4 @@ rules-rails	summarize the rules in three bullets
 rules-react	summarize the rules in three bullets
 rules-typescript	summarize the rules in three bullets
 sharpen	make calc.sh handle decimals
-why	why does calc.sh have a mul subcommand?
 worktree-cleanup	.
