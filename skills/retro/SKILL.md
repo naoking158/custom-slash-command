@@ -257,7 +257,7 @@ pull request's URL with the files it changes, the test commands run and
 their results, pull requests waiting for the `human-approved` label, and any
 change handed off as a separate task.
 
-Then add the autopilot metrics (orca.md 4.9) under a `### Autopilot の指標`
+Then add the autopilot metrics under a `### Autopilot の指標`
 heading, pasting the script's output lines as they are:
 
 ```bash
