@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -153,13 +154,22 @@ func shim(prog string, args []string, judge func(*outboundguard.Call) string, ru
 		deny(reason)
 	}
 	data, read := c.Stdin()
-	if !read {
+	if !read && runtime.GOOS != "windows" {
 		err := syscall.Exec(prog, append([]string{filepath.Base(prog)}, runArgs...), os.Environ())
 		fmt.Fprintf(os.Stderr, "outbound-guard: %s を起動できない: %v\n", prog, err)
 		os.Exit(126)
 	}
-	cmd := exec.Command(prog, runArgs...)
-	cmd.Stdin = strings.NewReader(string(data))
+	run(exec.Command(prog, runArgs...), data, read)
+}
+
+// run runs cmd with this process's standard streams, or with data as its
+// standard input when read, and exits with its exit status. Windows has no
+// exec, so the shims and hooks run the real program as a child there.
+func run(cmd *exec.Cmd, data []byte, read bool) {
+	cmd.Stdin = os.Stdin
+	if read {
+		cmd.Stdin = strings.NewReader(string(data))
+	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	os.Exit(exitCode(cmd.Run()))
 }
@@ -180,8 +190,9 @@ func exitCode(err error) int {
 // and standard input.
 func hook(name string, args []string) {
 	if x := os.Getenv("GIT_EXEC_PATH"); x != "" {
-		if st, err := os.Stat(filepath.Join(x, "git")); err == nil && !st.IsDir() {
-			outboundguard.GitPath = filepath.Join(x, "git")
+		git := filepath.Join(x, outboundguard.ExeName("git"))
+		if st, err := os.Stat(git); err == nil && !st.IsDir() {
+			outboundguard.GitPath = git
 		}
 	}
 	dir, _ := os.Getwd()
@@ -203,15 +214,15 @@ func hook(name string, args []string) {
 		return
 	}
 	data, read := c.Stdin()
+	if runtime.GOOS == "windows" {
+		run(exec.Command("sh", append([]string{"-c", `exec "$0" "$@"`, own}, args...)...), data, read)
+	}
 	if !read {
 		err := syscall.Exec(own, append([]string{own}, args...), os.Environ())
 		fmt.Fprintf(os.Stderr, "outbound-guard: %s を起動できない: %v\n", own, err)
 		os.Exit(126)
 	}
-	cmd := exec.Command(own, args...)
-	cmd.Stdin = strings.NewReader(string(data))
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	os.Exit(exitCode(cmd.Run()))
+	run(exec.Command(own, args...), data, read)
 }
 
 // ownHook returns the repository's own hook called name: in the
@@ -248,7 +259,7 @@ func ownHook(dir, name, guardHooks string) string {
 	}
 	p := filepath.Join(hooks, name)
 	st, err := os.Stat(p)
-	if err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
+	if err != nil || st.IsDir() || (runtime.GOOS != "windows" && st.Mode()&0o111 == 0) {
 		return ""
 	}
 	return p

@@ -10,7 +10,9 @@
 # Dependencies: go (the version in mise.toml).
 set -eu
 cd "$(dirname "$0")/.."
-for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64; do
+for target in darwin/arm64 darwin/amd64 linux/arm64 linux/amd64 windows/amd64; do
+  ext=""
+  [ "${target%/*}" != windows ] || ext=.exe
   CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" \
-    go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "bin/my-toolkit-${target%/*}-${target#*/}" ./cmd/my-toolkit
+    go build -trimpath -buildvcs=false -ldflags="-s -w -buildid=" -o "bin/my-toolkit-${target%/*}-${target#*/}$ext" ./cmd/my-toolkit
 done

@@ -1,8 +1,11 @@
 package outboundguard
 
 import (
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -32,7 +35,9 @@ func HooksDir(env Env) string { return filepath.Join(env.ToolkitData, "git-hooks
 // there fails instead of replacing it. HooksDir is a link that is swapped in
 // one rename to a directory filled beforehand, so a git starting meanwhile
 // finds the old hooks or the new ones, never none. It does nothing when the
-// hooks are already so.
+// hooks are already so. Windows cannot rename a link over a directory link,
+// and making a link there needs Developer Mode, so on Windows HooksDir is a
+// directory swapped in two renames instead (see swapDir).
 func EnsureHooksDir(env Env, bin string) error {
 	dir := HooksDir(env)
 	if hooksDirReady(dir, bin) {
@@ -45,6 +50,13 @@ func EnsureHooksDir(env Env, bin string) error {
 	tmp, err := os.MkdirTemp(parent, ".git-hooks-")
 	if err != nil {
 		return err
+	}
+	if runtime.GOOS == "windows" {
+		if err := fillHooks(tmp, bin); err != nil {
+			removeHooks(tmp)
+			return err
+		}
+		return swapDir(tmp, dir, bin)
 	}
 	link := tmp + ".link"
 	if err := fillHooks(tmp, bin); err != nil || os.Symlink(filepath.Base(tmp), link) != nil {
@@ -65,6 +77,44 @@ func EnsureHooksDir(env Env, bin string) error {
 	}
 	removeOldHooks(parent, dir)
 	return nil
+}
+
+// swapDir moves the old hooks directory dir aside, puts the filled directory
+// tmp in its place and removes the old one. A git starting between the two
+// renames finds no hooks; the swap happens only when the hooks change, as
+// when the binary moves. When another process put its hooks first, that
+// counts as done.
+func swapDir(tmp, dir, bin string) error {
+	old := tmp + ".old"
+	if err := os.Rename(dir, old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		removeHooks(tmp)
+		if hooksDirReady(dir, bin) {
+			return nil
+		}
+		return err
+	}
+	if err := os.Rename(tmp, dir); err != nil {
+		_ = os.Rename(old, dir)
+		removeHooks(tmp)
+		if hooksDirReady(dir, bin) {
+			return nil
+		}
+		return err
+	}
+	removeHooks(old)
+	return nil
+}
+
+// removeHooks removes a hooks directory fillHooks made read-only. Windows
+// does not remove a read-only file, so the files are made writable first.
+func removeHooks(dir string) {
+	_ = os.Chmod(dir, 0o755)
+	if entries, err := os.ReadDir(dir); err == nil {
+		for _, e := range entries {
+			_ = os.Chmod(filepath.Join(dir, e.Name()), 0o644)
+		}
+	}
+	_ = os.RemoveAll(dir)
 }
 
 // fillHooks writes the hook scripts into dir and leaves it read-only.
@@ -89,7 +139,8 @@ func removeOldHooks(parent, link string) {
 			continue
 		}
 		if st.IsDir() {
-			_ = os.Chmod(o, 0o755)
+			removeHooks(o)
+			continue
 		}
 		_ = os.RemoveAll(o)
 	}

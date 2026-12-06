@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -511,6 +512,8 @@ func ghAliases(getenv func(string) string, home *string) map[string]string {
 	if dir == "" {
 		if x := getenv("XDG_CONFIG_HOME"); x != "" {
 			dir = filepath.Join(x, "gh")
+		} else if a := getenv("AppData"); runtime.GOOS == "windows" && a != "" {
+			dir = filepath.Join(a, "GitHub CLI")
 		} else if home != nil {
 			dir = filepath.Join(*home, ".config", "gh")
 		}

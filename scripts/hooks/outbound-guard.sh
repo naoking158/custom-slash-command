@@ -94,9 +94,11 @@ set -u
 
 here="${BASH_SOURCE[0]%/*}"
 [ "$here" != "${BASH_SOURCE[0]}" ] || here=.
-case "${OSTYPE:-}" in darwin*) os=darwin ;; linux*) os=linux ;; *) os=unknown ;; esac
+case "${OSTYPE:-}" in darwin*) os=darwin ;; linux*) os=linux ;; msys* | cygwin*) os=windows ;; *) os=unknown ;; esac
+exe=""
+[ "$os" != windows ] || exe=.exe
 case "${HOSTTYPE:-}" in arm64 | aarch64) arch=arm64 ;; x86_64 | amd64) arch=amd64 ;; *) arch=unknown ;; esac
-bin="$here/../../bin/my-toolkit-$os-$arch"
+bin="$here/../../bin/my-toolkit-$os-$arch$exe"
 
 IFS= read -r -d '' payload || [ -n "$payload" ] || exit 0
 if [ -x "$bin" ]; then
@@ -107,5 +109,5 @@ fi
 . "$here/../lib/guard-deps.sh"
 looks_outbound "$payload" \
   && printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"%s"}}\n' \
-    "outbound-guard: bin/my-toolkit-$os-$arch を実行できず、外へ出すコマンドを検査できない。このマシン向けのバイナリを入れてからやり直す"
+    "outbound-guard: bin/my-toolkit-$os-$arch$exe を実行できず、外へ出すコマンドを検査できない。このマシン向けのバイナリを入れてからやり直す"
 exit 0

@@ -392,7 +392,7 @@ func (g *guard) autonomyMode(slug string) string {
 
 var (
 	reviewID  = regexp.MustCompile(`(^|[^A-Za-z0-9_])[CHML][0-9]{3}([^A-Za-z0-9_]|$)`)
-	localPath = regexp.MustCompile(`(/Users/|/home/[a-z]|~/|/private/tmp/|/tmp/claude)`)
+	localPath = regexp.MustCompile(`(/Users/|/home/[a-z]|~/|/private/tmp/|/tmp/claude|(?i:[a-z]:[\\/]+users[\\/]|\\users\\))`)
 	docsPath  = func() *regexp.Regexp {
 		re := regexp.MustCompile(`(^|[^A-Za-z0-9_./-])docs/[A-Za-z0-9_./-]+`)
 		re.Longest()
