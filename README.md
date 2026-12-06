@@ -290,9 +290,12 @@ cannot run these bash hooks, so these are required:
   `ln -s` would copy the repository instead, and the copy would not follow
   `git pull`.
 
-The outbound guard has no Windows binary yet, so a Claude Code session on
-Windows gets every `git push` and `gh pr`/`api`/`issue`/`release` call
-denied.
+The outbound guard has no Windows binary yet, so the Bash tool of a Claude
+Code session on Windows gets every `git push` and
+`gh pr`/`api`/`issue`/`release` call denied. The guard checks only the Bash
+tool, and Claude Code turns on its PowerShell tool by default on Windows with
+Git Bash; set `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` so that commands do not go
+around the guard through PowerShell.
 
 Under WSL, `install.sh` installs into the WSL home, which Claude Code started
 from Windows does not read. Run Claude Code inside WSL as well.
