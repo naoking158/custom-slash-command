@@ -292,9 +292,10 @@ cannot run these bash hooks, so these are required:
 
 The outbound guard has no Windows binary yet, so the Bash tool of a Claude
 Code session on Windows gets every `git push` and
-`gh pr`/`api`/`issue`/`release` call denied. The guard checks only the Bash
-tool, and Claude Code turns on its PowerShell tool by default on Windows with
-Git Bash; set `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` so that commands do not go
+`gh pr`/`api`/`issue`/`release` call denied. Of the tools that run commands,
+the guard checks only the Bash tool, and Claude Code turns on its PowerShell
+tool by default on Windows with Git Bash for claude.ai and Console accounts;
+set `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` so that commands do not go
 around the guard through PowerShell.
 
 Under WSL, `install.sh` installs into the WSL home, which Claude Code started
