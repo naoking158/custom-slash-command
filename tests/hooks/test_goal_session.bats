@@ -125,8 +125,25 @@ decision() {
   [ "$(CLAUDE_PROJECT_DIR="$TMP/wt" decision "$kit/scripts/hooks/goal-deny.sh" "$(bash_payload 'git status' "$TMP/wt")")" = deny ]
 }
 
-@test "hooks.json runs autopilot-arm.sh on Skill and goal-deny.sh on Bash and MCP tools" {
+@test "hooks.json runs autopilot-arm.sh on Skill, and goal-deny.sh and outbound-guard.sh on Bash, PowerShell and MCP tools" {
   local hooks="$REPO_ROOT/hooks/hooks.json"
   jq -e '[.hooks.PreToolUse[] | select(.matcher == "Skill") | .hooks[].command | select(endswith("/scripts/hooks/autopilot-arm.sh\""))] | length == 1' "$hooks"
-  jq -e '[.hooks.PreToolUse[] | select(.matcher == "Bash|mcp__.*") | .hooks[].command | select(endswith("/scripts/hooks/goal-deny.sh\""))] | length == 1' "$hooks"
+  local script tool
+  for script in goal-deny.sh outbound-guard.sh; do
+    for tool in Bash PowerShell mcp__notion__notion-update-page; do
+      jq -e --arg s "/scripts/hooks/$script\"" --arg t "$tool" \
+        '[.hooks.PreToolUse[] | select(.matcher as $m | $t | test("^(" + $m + ")$")) | .hooks[].command | select(endswith($s))] | length == 1' \
+        "$hooks" >/dev/null || { echo "$script does not run on $tool"; return 1; }
+    done
+  done
+}
+
+@test "deny: a PowerShell command in a marked worktree is judged like a Bash one" {
+  : >"$MARKER"
+  export CLAUDE_PROJECT_DIR="$TMP/wt"
+  local p
+  p="$(jq -cn --arg cwd "$TMP/wt" '{tool_name: "PowerShell", tool_input: {command: "orca slack x"}, cwd: $cwd}')"
+  [ "$(decision "$DENY" "$p")" = deny ]
+  p="$(jq -cn --arg cwd "$TMP/wt" '{tool_name: "PowerShell", tool_input: {command: "Get-ChildItem"}, cwd: $cwd}')"
+  [ "$(decision "$DENY" "$p")" = none ]
 }

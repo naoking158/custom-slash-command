@@ -106,6 +106,24 @@ run_with_path() {
   done
 }
 
+@test "outbound-guard without its binary denies git.exe push and gh.exe pr" {
+  local guard command
+  guard="$(guard_tree)/scripts/hooks/outbound-guard.sh"
+  for command in 'git.exe push origin main' 'gh.exe pr merge 3' 'GIT.EXE push' '"/c/Program Files/Git/cmd/git.exe" push'; do
+    run_with_path "$PATH" "$guard" "$(bash_payload "$command")"
+    [ "$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision')" = "deny" ] || { echo "allowed: $command"; return 1; }
+  done
+}
+
+@test "outbound-guard without its binary denies the PowerShell spellings of a push or gh call" {
+  local guard command
+  guard="$(guard_tree)/scripts/hooks/outbound-guard.sh"
+  for command in '& "git" push' 'GIT push' "& 'C:\Program Files\Git\cmd\git.exe' push" 'gh gist create x.txt' 'gh label add'; do
+    run_with_path "$PATH" "$guard" "$(jq -cn --arg c "$command" --arg d "$REPO" '{tool_name:"PowerShell",cwd:$d,tool_input:{command:$c}}')"
+    [ "$(printf '%s' "$output" | jq -r '.hookSpecificOutput.permissionDecision')" = "deny" ] || { echo "allowed: $command"; return 1; }
+  done
+}
+
 @test "antigravity-guard without jq denies a push and allows the rest" {
   run_with_path "$(bin_without jq)" "$AGY_GUARD" "$(agy_payload 'git push origin main')"
   [ "$(printf '%s' "$output" | jq -r '.decision')" = "deny" ]

@@ -11,8 +11,8 @@
 # as Claude Code does:
 #   - `mcp__<server>` denies every tool of that server (mcp__<server>__*), and
 #     a rule naming one tool denies that tool.
-#   - `Bash(<prefix>:*)` denies a Bash command that runs <prefix> as a
-#     command anywhere in the line (goal_deny_runs in goal-deny.jq, which
+#   - `Bash(<prefix>:*)` denies a Bash or PowerShell command that runs
+#     <prefix> as a command anywhere in the line (goal_deny_runs in goal-deny.jq, which
 #     antigravity-goal-deny.sh shares, says where). This is stricter than
 #     Claude Code's own prefix rule, so it holds in start-goal sessions too.
 # The worktree is the session's project directory ($CLAUDE_PROJECT_DIR) or
@@ -53,7 +53,7 @@ verdict="$(jq -c -L "$here" --slurpfile f "$rules" '
   | ($p.tool_name // "") as $name
   | if any($deny[] | select(startswith("mcp__")); . as $r | $name == $r or ($name | startswith($r + "__"))) then
       "the goal session may not use " + $name
-    elif $name == "Bash" and goal_deny_runs($p.tool_input.command; $prefixes) then
+    elif ($name == "Bash" or $name == "PowerShell") and goal_deny_runs($p.tool_input.command; $prefixes) then
       "the goal session may not run " + ($prefixes | join(", "))
     else "" end' <<<"$payload" 2>/dev/null)" || deny "cannot read the hook input or $rules"
 verdict="$(printf '%s' "$verdict" | jq -r .)"
