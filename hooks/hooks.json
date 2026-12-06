@@ -32,7 +32,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|mcp__.*notion-(create-pages|update-page|create-comment|update-comment)",
+        "matcher": "Bash|PowerShell|mcp__.*notion-(create-pages|update-page|create-comment|update-comment)",
         "hooks": [
           {
             "type": "command",
@@ -50,7 +50,7 @@
         ]
       },
       {
-        "matcher": "Bash|mcp__.*",
+        "matcher": "Bash|PowerShell|mcp__.*",
         "hooks": [
           {
             "type": "command",

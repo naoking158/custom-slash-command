@@ -152,11 +152,13 @@ var (
 	notionWrite = regexp.MustCompile(`^mcp__.*notion-(create-pages|update-page|create-comment|update-comment)$`)
 	sessionID   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	// A git push or a gh pr / api / issue / release / gist / label call; reads
-	// included, as the line cannot tell them apart.
+	// included, as the line cannot tell them apart. git.exe and gh.exe count.
 	outboundCmd = []*regexp.Regexp{
-		regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]\\](.*[^[:alnum:]_-])?)push([^[:alnum:]_-]|$)`),
-		regexp.MustCompile(`(^|[^[:alnum:]_.-])gh[[:space:]\\]+(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`),
+		regexp.MustCompile(`(^|[^[:alnum:]_.-])git(\.exe)?([[:space:]\\](.*[^[:alnum:]_-])?)push([^[:alnum:]_-]|$)`),
+		regexp.MustCompile(`(^|[^[:alnum:]_.-])gh(\.exe)?[[:space:]\\]+(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`),
 	}
+	// git.exe or gh.exe, which the shims, named git and gh, do not catch.
+	exeCall = regexp.MustCompile(`(^|[^[:alnum:]_.-])(git|gh)\.exe([^[:alnum:]_.-]|$)`)
 	// git push --tags, with the abbreviations git takes.
 	tagPush = regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]].*)?[[:space:]]push([[:space:]].*)?[[:space:]]['"]?--(tags?|ta)(['"[:space:]]|$)`)
 )
@@ -170,6 +172,16 @@ func (g *guard) run(payload []byte) {
 	}
 	tool := jqRaw(p["tool_name"])
 	input, _ := p["tool_input"].(map[string]any)
+	if tool == "PowerShell" {
+		raw := ""
+		if input != nil {
+			raw = jqRaw(input["command"])
+		}
+		if outbound(raw) || outbound(strings.NewReplacer("`\r\n", "", "`\n", "").Replace(raw)) {
+			decide("deny", "PowerShell tool の git push と gh は shim も git hook も通らず検査できない。Bash tool で実行する")
+		}
+		return
+	}
 	if tool != "Bash" {
 		if notionWrite.MatchString(tool) {
 			text := strings.TrimRight(strings.ReplaceAll(jqString(p["tool_input"]), "\x00", ""), "\n")
@@ -190,11 +202,12 @@ func (g *guard) run(payload []byte) {
 	if joined := strings.ReplaceAll(raw, "\\\n", ""); joined != raw {
 		cmd = joined + "\n" + raw
 	}
+	if anyLine(cmd, exeCall) && outbound(cmd) {
+		decide("deny", "git.exe と gh.exe は guard の shim を通らない。拡張子なしの git と gh で実行する")
+	}
 	if !g.active(p) {
-		for _, re := range outboundCmd {
-			if anyLine(cmd, re) {
-				decide("deny", "このセッションでは git と gh の検査（shim と git hook）が有効になっていない。セッションを開き直す（SessionStart hook が有効にする）")
-			}
+		if outbound(cmd) {
+			decide("deny", "このセッションでは git と gh の検査（shim と git hook）が有効になっていない。セッションを開き直す（SessionStart hook が有効にする）")
 		}
 		return
 	}
@@ -238,6 +251,16 @@ func RecordSession(env Env, id, envFile string) error {
 }
 
 // anyLine reports whether re matches one of the lines of s, as grep does.
+// outbound reports whether a line of cmd matches outboundCmd.
+func outbound(cmd string) bool {
+	for _, re := range outboundCmd {
+		if anyLine(cmd, re) {
+			return true
+		}
+	}
+	return false
+}
+
 func anyLine(s string, re *regexp.Regexp) bool {
 	for _, l := range strings.Split(s, "\n") {
 		if re.MatchString(l) {

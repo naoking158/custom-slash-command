@@ -1297,6 +1297,24 @@ var guardTests = []struct {
 			"tool_input": map[string]any{"content": "正本 /Users/me/Desktop/x.md"}})
 		f.deny()
 	}},
+	{"a PowerShell tool call that sends something out is denied, and the rest pass", func(f *fx) {
+		for _, c := range []string{"git push origin feature/x", "gh pr merge 3", "git.exe push", "git `\n  push origin main"} {
+			f.lastCommand = c
+			f.runPayload(map[string]any{"tool_name": "PowerShell", "cwd": f.repo, "session_id": "test-session",
+				"tool_input": map[string]any{"command": c}})
+			f.deny()
+		}
+		f.lastCommand = "Get-ChildItem"
+		f.runPayload(map[string]any{"tool_name": "PowerShell", "cwd": f.repo, "session_id": "test-session",
+			"tool_input": map[string]any{"command": "git status; Get-ChildItem"}})
+		f.allow()
+	}},
+	{"git.exe and gh.exe, which skip the shims, are denied for outbound calls only", func(f *fx) {
+		f.guard(`git.exe push origin feature/x`).deny()
+		f.guard(`gh.exe pr merge 3 -R me/app`).deny()
+		f.guard(`/c/Program\ Files/Git/cmd/git.exe push`).deny()
+		f.guard(`git.exe status`).allow()
+	}},
 	{"unrelated tools pass silently", func(f *fx) {
 		f.lastCommand = "Read"
 		f.runPayload(map[string]any{"tool_name": "Read", "cwd": "/", "tool_input": map[string]any{"file_path": "/Users/me/x"}})

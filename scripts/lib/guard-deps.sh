@@ -18,13 +18,13 @@ missing_dep() {
 
 # looks_outbound PAYLOAD — succeed when the raw hook payload holds a `git push`,
 # a gh pr / api / issue / release call (reads included: they cannot be told
-# apart here), or a Notion write. The payload is JSON, so a newline or a tab
-# in the command arrives as the two characters \n or \t; both count as a word
-# boundary.
+# apart here; git.exe and gh.exe count), or a Notion write. The payload is
+# JSON, so a newline or a tab in the command arrives as the two characters \n
+# or \t; both count as a word boundary.
 looks_outbound() {
   printf '%s' "$1" | grep -qE \
-    -e '(^|[^[:alnum:]_.-]|\\[nrt])git([[:space:]]|\\[nrt]|\\\\)(.*([^[:alnum:]_-]|\\[nrt]))?push([^[:alnum:]_-]|$)' \
-    -e '(^|[^[:alnum:]_.-]|\\[nrt])gh([[:space:]]|\\[nrt]|\\\\)+(pr|api|issue|release)([^[:alnum:]_-]|$)' \
+    -e '(^|[^[:alnum:]_.-]|\\[nrt])git(\.exe)?([[:space:]]|\\[nrt]|\\\\)(.*([^[:alnum:]_-]|\\[nrt]))?push([^[:alnum:]_-]|$)' \
+    -e '(^|[^[:alnum:]_.-]|\\[nrt])gh(\.exe)?([[:space:]]|\\[nrt]|\\\\)+(pr|api|issue|release)([^[:alnum:]_-]|$)' \
     -e 'notion-(create|update)-'
 }
 
