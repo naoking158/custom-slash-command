@@ -16,7 +16,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 096f42c
+          ref: auto/windows-install/02-install-symlink
       - name: install.sh without MSYS set
         run: |
           set -x
