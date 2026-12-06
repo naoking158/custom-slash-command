@@ -60,6 +60,11 @@
 #
 # The script never overwrites a real file/directory at a target path and never
 # touches a symlink that points somewhere else (unless --force is given).
+#
+# On Windows, run it from Git Bash. Git Bash's `ln -s` copies instead of
+# linking by default, so the script asks it for native Windows symlinks
+# (winsymlinks:nativestrict), which need Developer Mode or an administrator
+# shell; without them the link fails with that hint instead of a copy.
 
 set -euo pipefail
 
@@ -88,6 +93,14 @@ LEGACY_LINKS=(
 
 MODE="install"
 FORCE=0
+
+ON_WINDOWS=0
+case "$(uname -s)" in
+  MINGW* | MSYS*)
+    ON_WINDOWS=1
+    export MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict"
+    ;;
+esac
 
 usage() {
   cat <<'EOF'
@@ -154,6 +167,19 @@ parent_dir() {
   esac
 }
 
+# make_link WANT TARGET — create the symlink TARGET -> WANT, or explain why
+# not and fail.
+make_link() {
+  ln -s "$1" "$2" && return 0
+  if [ "$ON_WINDOWS" -eq 1 ]; then
+    printf '  ERROR  cannot create a symlink at %s: turn on Developer Mode in the Windows settings\n' "$2" >&2
+    printf '         (or run Git Bash as administrator), then re-run.\n' >&2
+  else
+    printf '  ERROR  cannot create a symlink at %s\n' "$2" >&2
+  fi
+  return 1
+}
+
 # Resolve a possibly-relative symlink target to an absolute path.
 abs_target() {
   local link="$1" target
@@ -197,14 +223,14 @@ install_plugin_link() {
       ;;
     absent)
       mkdir -p "$(parent_dir "$target")"
-      ln -s "$want" "$target"
+      make_link "$want" "$target" || return 1
       printf '  OK     created:        %s -> %s\n' "$target" "$want"
       ;;
     wrong-symlink:*)
       local existing="${state#wrong-symlink:}"
       if [ "$FORCE" -eq 1 ]; then
         rm "$target"
-        ln -s "$want" "$target"
+        make_link "$want" "$target" || return 1
         printf '  OK     replaced:       %s -> %s (was: %s)\n' "$target" "$want" "$existing"
       else
         printf '  ERROR  points elsewhere: %s -> %s\n' "$target" "$existing" >&2
@@ -284,11 +310,11 @@ rule_link() {
     install:ok)        printf '  OK     already linked: %s\n' "$target" ;;
     install:absent)
       mkdir -p "$(parent_dir "$target")"
-      ln -s "$want" "$target"
+      make_link "$want" "$target" || return 1
       printf '  OK     created:        %s -> %s\n' "$target" "$want" ;;
     install:wrong-symlink:*)
       if [ "$FORCE" -eq 1 ]; then
-        rm "$target"; ln -s "$want" "$target"
+        rm "$target"; make_link "$want" "$target" || return 1
         printf '  OK     replaced:       %s -> %s\n' "$target" "$want"
       else
         printf '  ERROR  points elsewhere: %s -> %s\n' "$target" "${state#wrong-symlink:}" >&2

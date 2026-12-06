@@ -276,6 +276,31 @@ new link or rule takes effect only then. Verify with
 never overwrites real files or foreign symlinks (`--force` retargets a stray
 symlink).
 
+### Windows
+
+Run `./scripts/install.sh` from Git Bash. Claude Code on Windows runs the
+plugin's hooks in Git Bash and falls back to PowerShell without it, which
+cannot run these bash hooks, so these are required:
+
+- [Git for Windows](https://gitforwindows.org/) (Git Bash), and `jq` on its
+  PATH (`winget install jqlang.jq`).
+- Developer Mode turned on in the Windows settings, or Git Bash run as
+  administrator. The installer makes native Windows symlinks, which need one
+  of them; without either it stops with that hint. Git Bash's plain
+  `ln -s` would copy the repository instead, and the copy would not follow
+  `git pull`.
+
+The outbound guard has no Windows binary yet, so the Bash tool of a Claude
+Code session on Windows gets every `git push` and
+`gh pr`/`api`/`issue`/`release` call denied. Of the tools that run commands,
+the guard checks only the Bash tool, and Claude Code turns on its PowerShell
+tool by default on Windows with Git Bash for claude.ai and Console accounts;
+set `CLAUDE_CODE_USE_POWERSHELL_TOOL=0` so that commands do not go
+around the guard through PowerShell.
+
+Under WSL, `install.sh` installs into the WSL home, which Claude Code started
+from Windows does not read. Run Claude Code inside WSL as well.
+
 ## Antigravity
 
 The repository is also an Antigravity plugin: `.antigravity-plugin/plugin.json`
