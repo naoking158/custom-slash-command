@@ -1298,7 +1298,8 @@ var guardTests = []struct {
 		f.deny()
 	}},
 	{"a PowerShell tool call that sends something out is denied, and the rest pass", func(f *fx) {
-		for _, c := range []string{"git push origin feature/x", "gh pr merge 3", "git.exe push", "git `\n  push origin main"} {
+		for _, c := range []string{"git push origin feature/x", "gh pr merge 3", "git.exe push", "git `\n  push origin main",
+			`& "git" push`, `GIT push`, `& 'C:\Program Files\Git\cmd\git.exe' push`, `gh gist create x.txt`, `gh.EXE label add`} {
 			f.lastCommand = c
 			f.runPayload(map[string]any{"tool_name": "PowerShell", "cwd": f.repo, "session_id": "test-session",
 				"tool_input": map[string]any{"command": c}})
@@ -1313,6 +1314,8 @@ var guardTests = []struct {
 		f.guard(`git.exe push origin feature/x`).deny()
 		f.guard(`gh.exe pr merge 3 -R me/app`).deny()
 		f.guard(`/c/Program\ Files/Git/cmd/git.exe push`).deny()
+		f.guard(`"/c/Program Files/Git/cmd/git.exe" push`).deny()
+		f.guard(`GIT.EXE push`).deny()
 		f.guard(`git.exe status`).allow()
 	}},
 	{"unrelated tools pass silently", func(f *fx) {

@@ -152,13 +152,15 @@ var (
 	notionWrite = regexp.MustCompile(`^mcp__.*notion-(create-pages|update-page|create-comment|update-comment)$`)
 	sessionID   = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 	// A git push or a gh pr / api / issue / release / gist / label call; reads
-	// included, as the line cannot tell them apart. git.exe and gh.exe count.
+	// included, as the line cannot tell them apart. Case is ignored and the
+	// name may end in .exe or a closing quote, as Windows and PowerShell run
+	// `GIT.EXE push` and `& "C:\...\git.exe" push`.
 	outboundCmd = []*regexp.Regexp{
-		regexp.MustCompile(`(^|[^[:alnum:]_.-])git(\.exe)?([[:space:]\\](.*[^[:alnum:]_-])?)push([^[:alnum:]_-]|$)`),
-		regexp.MustCompile(`(^|[^[:alnum:]_.-])gh(\.exe)?[[:space:]\\]+(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`),
+		regexp.MustCompile(`(?i)(^|[^[:alnum:]_.-])git(\.exe)?['"]?([[:space:]\\](.*[^[:alnum:]_-])?)push([^[:alnum:]_-]|$)`),
+		regexp.MustCompile(`(?i)(^|[^[:alnum:]_.-])gh(\.exe)?['"]?[[:space:]\\]+(pr|api|issue|release|gist|label)([^[:alnum:]_-]|$)`),
 	}
 	// git.exe or gh.exe, which the shims, named git and gh, do not catch.
-	exeCall = regexp.MustCompile(`(^|[^[:alnum:]_.-])(git|gh)\.exe([^[:alnum:]_.-]|$)`)
+	exeCall = regexp.MustCompile(`(?i)(^|[^[:alnum:]_.-])(git|gh)\.exe([^[:alnum:]_.-]|$)`)
 	// git push --tags, with the abbreviations git takes.
 	tagPush = regexp.MustCompile(`(^|[^[:alnum:]_.-])git([[:space:]].*)?[[:space:]]push([[:space:]].*)?[[:space:]]['"]?--(tags?|ta)(['"[:space:]]|$)`)
 )
@@ -250,7 +252,6 @@ func RecordSession(env Env, id, envFile string) error {
 	return os.WriteFile(filepath.Join(dir, id), []byte(envFile+"\n"), 0o644)
 }
 
-// anyLine reports whether re matches one of the lines of s, as grep does.
 // outbound reports whether a line of cmd matches outboundCmd.
 func outbound(cmd string) bool {
 	for _, re := range outboundCmd {
@@ -261,6 +262,7 @@ func outbound(cmd string) bool {
 	return false
 }
 
+// anyLine reports whether re matches one of the lines of s, as grep does.
 func anyLine(s string, re *regexp.Regexp) bool {
 	for _, l := range strings.Split(s, "\n") {
 		if re.MatchString(l) {

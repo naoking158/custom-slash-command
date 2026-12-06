@@ -50,6 +50,9 @@
 #   - checks Notion MCP writes for the same leaks (without the git-tracked
 #     test);
 #   - asks before `git push --tags` (a shim or hook cannot ask);
+#   - denies a call that looks outbound when it skips the shims: one sent
+#     through Claude Code's PowerShell tool, and one spelled git.exe or
+#     gh.exe;
 #   - denies a Bash call that looks outbound (git push, gh pr / api / issue /
 #     release / gist / label) in a session whose shims and hooks are not on:
 #     Claude Code's SessionStart hook (session-start-guard.sh) records the
