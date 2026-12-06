@@ -1288,6 +1288,10 @@ var guardTests = []struct {
 		f.write(f.repo+"/f.txt", "x \"\n")
 		f.guard(`grep -n 'x "' f.txt && git commit -q -m "see /Users/me/notes.md"`).deny()
 	}},
+	{"a Windows user path in a message is denied", func(f *fx) {
+		f.guard(`gh pr create --draft --title t --body 'see C:\Users\me\notes.md'`).deny()
+		f.guard(`gh pr create --draft --title t --body 'see c:/users/me/notes.md'`).deny()
+	}},
 	{"an env prefix before the commit is not a leak", func(f *fx) {
 		f.guard(`GIT_INDEX_FILE=/Users/me/idx git commit -m "add guard"`).allow()
 	}},

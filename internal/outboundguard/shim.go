@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // RealProgram returns the first name in the directories of the PATH list
@@ -14,14 +15,24 @@ func RealProgram(name, path string) string {
 		if d == "" {
 			continue
 		}
-		p := filepath.Join(d, name)
+		p := filepath.Join(d, ExeName(name))
 		st, err := os.Stat(p)
-		if err != nil || st.IsDir() || st.Mode()&0o111 == 0 || isShim(p, name) {
+		if err != nil || st.IsDir() || (runtime.GOOS != "windows" && st.Mode()&0o111 == 0) || isShim(p, name) {
 			continue
 		}
 		return p
 	}
 	return ""
+}
+
+// ExeName is the file name of the program name on this system: name.exe on
+// Windows, where the guard's shims (scripts without the extension) are never
+// taken for it, and name elsewhere.
+func ExeName(name string) string {
+	if runtime.GOOS == "windows" {
+		return name + ".exe"
+	}
+	return name
 }
 
 // isShim reports whether the file at p is the guard's shim for name, in

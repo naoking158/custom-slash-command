@@ -293,11 +293,15 @@ cannot run these bash hooks, so these are required:
   `ln -s` would copy the repository instead, and the copy would not follow
   `git pull`.
 
-The outbound guard has no Windows binary yet, so the Bash tool of a Claude
-Code session on Windows gets every `git push` and
-`gh pr`/`api`/`issue`/`release` call denied. Claude Code turns on its
+The outbound guard runs on x64 Windows (`bin/my-toolkit-windows-amd64.exe`);
+CI checks the install and the guard on windows-latest with
+`tests/windows/smoke.sh`. ARM64 Windows is not supported: without its binary
+the guard denies every call that looks outbound. Claude Code turns on its
 PowerShell tool by default on Windows with Git Bash for claude.ai and Console
-accounts; the guard denies those calls there too.
+accounts; the guard denies a `git push` or `gh` call sent through it, so run
+them in the Bash tool. A `git.exe` or `gh.exe` that another program (node, a
+script) starts does not go through the shims; git still runs the guard's
+hooks for it unless told `--no-verify`.
 
 Under WSL, `install.sh` installs into the WSL home, which Claude Code started
 from Windows does not read. Run Claude Code inside WSL as well.
