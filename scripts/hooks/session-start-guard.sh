@@ -10,9 +10,10 @@
 set -u
 src="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null)" || src="${BASH_SOURCE[0]}"
 here="$(cd "${src%/*}" && pwd)"
-case "${OSTYPE:-}" in darwin*) os=darwin ;; linux*) os=linux ;; *) os=unknown ;; esac
+case "${OSTYPE:-}" in darwin*) os=darwin ;; linux*) os=linux ;; msys* | cygwin*) os=windows ;; *) os=unknown ;; esac
+exe=""; [ "$os" = windows ] && exe=.exe
 case "${HOSTTYPE:-}" in arm64 | aarch64) arch=arm64 ;; x86_64 | amd64) arch=amd64 ;; *) arch=unknown ;; esac
-bin="$here/../../bin/my-toolkit-$os-$arch"
+bin="$here/../../bin/my-toolkit-$os-$arch$exe"
 
 payload="$(cat)"
 [ -n "${CLAUDE_ENV_FILE:-}" ] && [ -x "$bin" ] || exit 0

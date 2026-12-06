@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 // RealProgram returns the first name in the directories of the PATH list
@@ -15,8 +16,11 @@ func RealProgram(name, path string) string {
 			continue
 		}
 		p := filepath.Join(d, name)
+		if runtime.GOOS == "windows" {
+			p += ".exe"
+		}
 		st, err := os.Stat(p)
-		if err != nil || st.IsDir() || st.Mode()&0o111 == 0 || isShim(p, name) {
+		if err != nil || st.IsDir() || (runtime.GOOS != "windows" && st.Mode()&0o111 == 0) || isShim(p, name) {
 			continue
 		}
 		return p

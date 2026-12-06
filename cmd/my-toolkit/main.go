@@ -25,6 +25,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -153,13 +154,16 @@ func shim(prog string, args []string, judge func(*outboundguard.Call) string, ru
 		deny(reason)
 	}
 	data, read := c.Stdin()
-	if !read {
+	if !read && runtime.GOOS != "windows" {
 		err := syscall.Exec(prog, append([]string{filepath.Base(prog)}, runArgs...), os.Environ())
 		fmt.Fprintf(os.Stderr, "outbound-guard: %s を起動できない: %v\n", prog, err)
 		os.Exit(126)
 	}
 	cmd := exec.Command(prog, runArgs...)
-	cmd.Stdin = strings.NewReader(string(data))
+	cmd.Stdin = os.Stdin
+	if read {
+		cmd.Stdin = strings.NewReader(string(data))
+	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	os.Exit(exitCode(cmd.Run()))
 }
@@ -203,13 +207,19 @@ func hook(name string, args []string) {
 		return
 	}
 	data, read := c.Stdin()
-	if !read {
+	if !read && runtime.GOOS != "windows" {
 		err := syscall.Exec(own, append([]string{own}, args...), os.Environ())
 		fmt.Fprintf(os.Stderr, "outbound-guard: %s を起動できない: %v\n", own, err)
 		os.Exit(126)
 	}
 	cmd := exec.Command(own, args...)
-	cmd.Stdin = strings.NewReader(string(data))
+	if runtime.GOOS == "windows" {
+		cmd = exec.Command("sh", append([]string{own}, args...)...)
+	}
+	cmd.Stdin = os.Stdin
+	if read {
+		cmd.Stdin = strings.NewReader(string(data))
+	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	os.Exit(exitCode(cmd.Run()))
 }
@@ -248,7 +258,7 @@ func ownHook(dir, name, guardHooks string) string {
 	}
 	p := filepath.Join(hooks, name)
 	st, err := os.Stat(p)
-	if err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
+	if err != nil || st.IsDir() || (runtime.GOOS != "windows" && st.Mode()&0o111 == 0) {
 		return ""
 	}
 	return p

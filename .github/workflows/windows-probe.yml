@@ -9,7 +9,7 @@ permissions:
 jobs:
   probe:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
@@ -18,72 +18,86 @@ jobs:
       - name: environment
         continue-on-error: true
         run: |
-          set -x
-          uname -a; echo "OSTYPE=$OSTYPE HOSTTYPE=$HOSTTYPE MSYS=${MSYS-unset}"; bash --version | head -1
-          command -v jq grep readlink git gh go sed awk || true
-          git config --show-origin --get core.autocrlf || true
-          git config --get core.symlinks || true
-          od -c scripts/install.sh | head -3
-          grep -l $'\r' scripts/install.sh scripts/hooks/*.sh && echo CRLF-FOUND || echo no-CRLF
-          ls -la rules/AGENTS.md; cat rules/AGENTS.md | head -2
-          echo "HOME=$HOME USERPROFILE=$USERPROFILE"; cygpath -w "$HOME"
-          readlink -f scripts/install.sh
+          set +e +o pipefail
+          echo "OSTYPE=$OSTYPE HOSTTYPE=$HOSTTYPE"
+          git ls-files -z | xargs -0 grep -lI $'\r' > /tmp/crlf.txt; echo "CRLF files: $(wc -l </tmp/crlf.txt) of $(git ls-files | wc -l)"; grep -v '\.sh$\|\.bash$\|\.bats$\|\.md$' /tmp/crlf.txt | head -40
+          ls -la rules/AGENTS.md; head -c 200 rules/AGENTS.md; echo
+          echo "HOME=$HOME USERPROFILE=$USERPROFILE"
           whoami; net session >/dev/null 2>&1 && echo ADMIN || echo NOT-ADMIN
-          reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' /v AllowDevelopmentWithoutDevLicense || true
-      - name: ln -s default vs nativestrict
-        continue-on-error: true
-        run: |
-          set -x
-          d=$(mktemp -d); mkdir "$d/src"; echo hi >"$d/src/f"
-          ln -s "$d/src" "$d/link-default"; [ -L "$d/link-default" ] && echo default-IS-LINK || echo default-NOT-LINK
-          MSYS=winsymlinks:nativestrict ln -s "$d/src" "$d/link-native" && { [ -L "$d/link-native" ] && echo native-IS-LINK || echo native-NOT-LINK; }
-          MSYS=winsymlinks:nativestrict readlink "$d/link-native"
-          cmd //c dir "$(cygpath -w "$d")"
-      - name: install.sh default (HOME=temp)
-        continue-on-error: true
-        run: |
-          export HOME=$(mktemp -d)
-          scripts/install.sh; echo "install rc=$?"
-          scripts/install.sh --check; echo "check rc=$?"
-          scripts/install.sh; echo "reinstall rc=$?"
-          ls -la "$HOME/.claude/skills" "$HOME/.claude/rules"
-          [ -L "$HOME/.claude/skills/my" ] && echo plugin-IS-LINK || echo plugin-NOT-LINK
-          du -sh "$HOME/.claude/skills/my" || true
-      - name: install.sh nativestrict (HOME=temp)
-        continue-on-error: true
-        run: |
-          export HOME=$(mktemp -d) MSYS=winsymlinks:nativestrict
-          scripts/install.sh; echo "install rc=$?"
-          scripts/install.sh --check; echo "check rc=$?"
-          scripts/install.sh; echo "reinstall rc=$?"
-          cmd //c dir /AL "$(cygpath -w "$HOME/.claude/skills")" "$(cygpath -w "$HOME/.claude/rules")"
-          scripts/install.sh --uninstall; echo "uninstall rc=$?"
-      - name: hooks without a windows binary
-        continue-on-error: true
-        run: |
-          export HOME=$(mktemp -d) CLAUDE_ENV_FILE=$(mktemp)
-          echo '{"session_id":"s1"}' | scripts/hooks/session-start-guard.sh; echo "ss rc=$?"; cat "$CLAUDE_ENV_FILE"
-          echo '{"tool_name":"Bash","tool_input":{"command":"git push origin x"},"session_id":"s1"}' | scripts/hooks/outbound-guard.sh; echo "og rc=$?"
-          echo '{"tool_name":"Bash","tool_input":{"command":"ls"},"session_id":"s1"}' | scripts/hooks/outbound-guard.sh; echo "og-ls rc=$?"
-      - uses: actions/setup-go@v6
+          reg query 'HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' /v AllowDevelopmentWithoutDevLicense
+          whoami //priv | grep -i symbolic
+          jq -n -L scripts/hooks 'include "goal-deny"; 1'; echo "jq include rc=$?"
+          echo '{"session_id":"s","prompt":"hello"}' | HOME=$(mktemp -d) scripts/hooks/prompt-capture.sh; echo "prompt-capture rc=$?"
+          echo '{"session_id":"s","transcript_path":"x","cwd":"/tmp","reason":"exit"}' | HOME=$(mktemp -d) scripts/hooks/session-end.sh; echo "session-end rc=$?"
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
         with:
-          go-version: stable
-      - name: go build windows + go test
+          go-version: '1.27.4'
+      - name: build windows binary
+        run: CGO_ENABLED=0 go build -trimpath -o bin/my-toolkit-windows-amd64.exe ./cmd/my-toolkit && ls -la bin
+      - name: go test
         continue-on-error: true
         run: |
-          CGO_ENABLED=0 go build -o /tmp/my-toolkit.exe ./cmd/my-toolkit && echo BUILD-OK
-          go test ./... 2>&1 | tail -80
-      - name: windows binary in hooks
+          set +e +o pipefail
+          go test ./... > /tmp/gotest.txt 2>&1; echo "go test rc=$?"
+          grep -E '^(--- FAIL|FAIL|ok|panic)' /tmp/gotest.txt
+          grep -B2 -A12 -- '--- FAIL' /tmp/gotest.txt | head -150
+      - name: e2e smoke (nativestrict)
         continue-on-error: true
         run: |
-          export HOME=$(mktemp -d) CLAUDE_ENV_FILE=$(mktemp)
-          echo '{"session_id":"s1"}' | /tmp/my-toolkit.exe session-start scripts/lib; echo "ss rc=$?"; cat "$CLAUDE_ENV_FILE"
-          echo '{"tool_name":"Bash","tool_input":{"command":"git push --force origin x"},"session_id":"s1"}' | /tmp/my-toolkit.exe outbound-guard scripts/lib; echo "og rc=$?"
-          /tmp/my-toolkit.exe git-shim scripts/hooks/shims/git status; echo "git-shim rc=$?"
-          /tmp/my-toolkit.exe git-shim scripts/hooks/shims/git push --force origin x; echo "git-shim push rc=$?"
+          set +e +o pipefail
+          export HOME=$(mktemp -d) MSYS=winsymlinks:nativestrict CLAUDE_ENV_FILE=$(mktemp)
+          scripts/install.sh; echo "install rc=$?"
+          scripts/install.sh --check; echo "check rc=$?"
+          H="$HOME/.claude/skills/my/scripts/hooks"
+          echo '{"session_id":"s1","hook_event_name":"SessionStart"}' | "$H/session-start-guard.sh"; echo "ss rc=$?"
+          cat "$CLAUDE_ENV_FILE"
+          . "$CLAUDE_ENV_FILE"; echo "PATH head: ${PATH%%:*}"; command -v git; type git | head -1
+          ls -la "$HOME/.claude/my-toolkit/"; cmd //c dir /AL "$(cygpath -w "$HOME/.claude/my-toolkit")"
+          cat "$HOME/.claude/my-toolkit/git-hooks/pre-push"
+          og() { printf '{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"%s"}}' "$1" | "$H/outbound-guard.sh"; echo " [og rc=$? for: $1]"; }
+          og 'git push origin feature/x'
+          og 'git push --force origin feature/x'
+          og 'gh pr merge 1'
+          og 'ls'
+          r=$(mktemp -d); git init -q --bare "$r/remote.git"; git init -q -b main "$r/w"; cd "$r/w"
+          git config user.name t; git config user.email t@example.com
+          printf '#!/bin/sh\necho own-pre-commit-ran > "%s"\n' "$r/marker" > .git/hooks/pre-commit
+          echo a > a; git add a; git commit -qm "first"; echo "commit rc=$?"; cat "$r/marker" || echo "OWN HOOK DID NOT RUN"
+          git remote add origin "$r/remote.git"; git switch -qc feature/x
+          echo b > b; git add b; git commit -qm "second"
+          git status --short; echo "status rc=$?"
+          git push -q origin feature/x; echo "push rc=$?"
+          git push --force origin feature/x; echo "force push rc=$? (want 1)"
+          git push --no-verify origin feature/x; echo "no-verify push rc=$? (want 1)"
+          echo log | git log --oneline -1; echo "stdin passthrough rc=$?"
+          gh --version | head -1; echo "gh shim rc=$?"
+          cd -
+          cp bin/my-toolkit-windows-amd64.exe "$(mktemp -d)/x.exe"
+          bin/my-toolkit-windows-amd64.exe git-hooks scripts/lib; echo "git-hooks same rc=$?"
+          d2=$(mktemp -d); cp bin/my-toolkit-windows-amd64.exe "$d2/my-toolkit.exe"; "$d2/my-toolkit.exe" git-hooks scripts/lib; echo "git-hooks rebuild rc=$?"
+          head -3 "$HOME/.claude/my-toolkit/git-hooks/pre-push"; ls -la "$HOME/.claude/my-toolkit/"
+      - name: install.sh default (no MSYS)
+        continue-on-error: true
+        run: |
+          set +e
+          export HOME=$(mktemp -d)
+          scripts/install.sh; echo "install rc=$?"; scripts/install.sh --check; echo "check rc=$?"; scripts/install.sh; echo "reinstall rc=$?"
+          du -sh "$HOME/.claude/skills/my"; ls "$HOME/.claude/skills/my" | head
+      - name: claude code plugin discovery
+        continue-on-error: true
+        run: |
+          set +e +o pipefail
+          npm i -g @anthropic-ai/claude-code > /tmp/npm.txt 2>&1; echo "npm rc=$?"; tail -5 /tmp/npm.txt
+          export HOME=$(mktemp -d) MSYS=winsymlinks:nativestrict; export USERPROFILE="$(cygpath -w "$HOME")"
+          scripts/install.sh >/dev/null; echo "install rc=$?"
+          claude --version
+          claude plugin list < /dev/null > /tmp/pl.txt 2>&1; echo "plugin list rc=$?"; head -40 /tmp/pl.txt
+          claude plugin validate "$HOME/.claude/skills/my" < /dev/null 2>&1 | head -20
       - name: bats install suite
         continue-on-error: true
         run: |
-          npm i -g bats@1.14.0 >/dev/null 2>&1 && bats --version
-          bats tests/install 2>&1 | tail -60
-          MSYS=winsymlinks:nativestrict bats tests/install 2>&1 | tail -60
+          set +e +o pipefail
+          npm i -g bats@1.14.0 > /tmp/npmb.txt 2>&1; echo "npm rc=$?"; tail -5 /tmp/npmb.txt
+          export PATH="$(npm prefix -g):$PATH"; command -v bats; bats --version
+          MSYS=winsymlinks:nativestrict bats tests/install > /tmp/bats.txt 2>&1; echo "bats rc=$?"; grep -E '^(ok|not ok|1\.\.)' /tmp/bats.txt | head -80
+          grep -A8 '^not ok' /tmp/bats.txt | head -80
