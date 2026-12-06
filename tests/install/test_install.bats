@@ -207,6 +207,16 @@ assert_links_to_repo() {
   [ ! -L "$HOME/$PLUGIN_LINK" ]
 }
 
+@test "install: a symlink that cannot be created fails the install instead of reporting it created" {
+  mkdir -p "$HOME/.claude/skills"
+  chmod a-w "$HOME/.claude/skills"
+
+  run bash "$INSTALL"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"cannot create a symlink at $HOME/$PLUGIN_LINK"* ]]
+  [[ "$output" != *"created:        $HOME/$PLUGIN_LINK"* ]]
+}
+
 @test "install: fails on wrong symlink without --force" {
   mkdir -p "$HOME/.claude/skills" "$TMP/elsewhere"
   ln -s "$TMP/elsewhere" "$HOME/$PLUGIN_LINK"
