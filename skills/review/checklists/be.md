@@ -31,6 +31,12 @@ Report violations only; severity tags are defaults, adjust with justification.
 - [M] 適切なレイヤー分離
 - [L] ログの適切な粒度
 
+## SQL / データ変換
+- [H] CASE の ELSE や結合の取りこぼしで、NULL や想定外の値が実在の区分に入らない
+- [H] 1 つの QUALIFY に複数のウィンドウ関数を置いたとき、重複解消が意図どおりに働く
+- [H] dbt var や外部の入力を SQL に埋め込む前に、値を検証している
+- [H] 一度しか作らない表や作り直せない表（full_refresh=false など）では、今のデータで起きないケースも重大度を下げずに扱い、不変条件を dbt tests で固定している
+
 ## Testing Considerations
 - [M] ユニットテスト可能な構造
 - [L] テストデータ戦略

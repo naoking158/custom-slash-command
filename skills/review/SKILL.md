@@ -123,8 +123,8 @@ From `${CLAUDE_SKILL_DIR}/checklists/`:
 1. Content-type checklist: `spec.md` for specs, `plan.md` for plans.
 2. Perspective checklist, if a perspective was given (`fe.md`, `be.md`,
    `security.md`, `perf.md`, `doc.md`, `maint.md`). For code targets with no
-   explicit perspective, pick by file type (frontend files → fe, server code →
-   be, otherwise maint).
+   explicit perspective, pick by file type (frontend files → fe, server code
+   or SQL/dbt models → be, otherwise maint).
 3. `commit:` / `pr:` targets additionally load `commit.md` / `pr.md`.
 
 Checklist items are tagged with their default severity. A checklist is a
