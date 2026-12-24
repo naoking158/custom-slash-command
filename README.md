@@ -3,7 +3,7 @@
 A Claude Code **plugin** for working with autonomous agents: a review skill
 with a diff review screen, an independent verifier agent, adversarial and
 trail-audit agents, code-reading skills (how / why / blast-radius), skills
-for before (sharpen / architect) and after (babysit / interrogate) a change,
+for before (grill / architect) and after (babysit / interrogate) a change,
 a generator and upkeep pass for app verification skills, an outbound guard
 (git and gh shims and git hooks) for pushes and outbound text,
 a session-knowledge loop (learn / retro / eval-skill), working principles,
@@ -28,10 +28,10 @@ flowchart TB
   retro["/my:retro<br/>proposals and autopilot metrics"]
   toolkit[("This repository<br/>skills, agents, rules")]
 
-  sharpen["/my:sharpen, /my:architect<br/>deepen the goal, agree on the design"]
+  grill["/my:grill, /my:architect<br/>settle the goal, agree on the design"]
 
-  you --> sharpen
-  sharpen -->|"orca/bin/start-goal, once per goal"| goals
+  you --> grill
+  grill -->|"orca/bin/start-goal, once per goal"| goals
   goals -->|"ship: merged on green<br/>strict: draft stack"| gh
   gh -->|"strict: review and land<br/>(/my:babysit, /my:interrogate)"| you
   goals -.->|friction with my:* assets| signals
@@ -104,7 +104,7 @@ Guardrails:
 | `/my:blast-radius` | Find what a change could break outside its diff, and prove it safe by running code | report |
 | `/my:create-verification-skill` | Generate a `verify-<app>` skill that launches an app and drives it like a user | `.claude/skills/verify-<app>/` |
 | `/my:maintain-verification-skill` | Check a `verify-<app>` skill and its feature map against the source and the live app, and fix the drift | one PR (repository skill) or a diff (personal skill) |
-| `/my:sharpen` | Deepen a task before it starts: what an expert would also check, the rawest sources, the methods, an objective bar; does not do the task | rewritten request + goal text for `/my:autopilot` |
+| `/my:grill` | Interview you one question at a time, each with a recommended answer, until a vague request has no open decision left; does not do the task | settled request, ready as a goal for `/my:autopilot` |
 | `/my:architect` | Trace a boundary-crossing change, sketch two designs, compare them on state ownership and canonical paths; writes no code | design + recommendation |
 | `/my:babysit` | Take an open PR to merge-ready: base drift, then review threads, then CI; never rebases, force-pushes or merges | report, fix commits, thread replies |
 | `/my:interrogate` | Isolated `my:adversary` breakers attack a change in a throwaway worktree; only findings you rerun and reproduce survive | report |
@@ -115,7 +115,7 @@ Guardrails:
 | `/my:retro` | Cluster signals, propose toolkit edits, open a PR for each approved one | PRs to the toolkit repo (approval-gated) |
 
 `/my:create-verification-skill`,
-`/my:maintain-verification-skill`, `/my:sharpen`, `/my:architect`,
+`/my:maintain-verification-skill`, `/my:grill`, `/my:architect`,
 `/my:babysit`, `/my:interrogate`, `/my:correct`, `/my:worktree-cleanup`,
 `/my:retro` and `/my:eval-skill` set `disable-model-invocation`:
 the model never starts them on its own, so call them by name.
@@ -481,7 +481,7 @@ custom-slash-command/
 │   │                              #   assets/review-screen.html
 │   ├── autopilot/                 # + goal-template.md, scripts/ (log-decision, log-task)
 │   ├── how/  why/  blast-radius/
-│   ├── sharpen/  architect/       # before a change
+│   ├── grill/  architect/         # before a change
 │   ├── babysit/  interrogate/     # after a change; babysit + references/bot-triage.md
 │   ├── create-verification-skill/ # + references/
 │   ├── maintain-verification-skill/  correct/  worktree-cleanup/  eval-skill/
