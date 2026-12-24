@@ -8,6 +8,7 @@ blast-radius
 correct	--dry-run --since 7d
 create-verification-skill	.
 eval-skill	skills/how
+grill	make calc.sh handle decimals
 how	how does calc.sh dispatch its subcommands?
 interrogate
 learn	--category friction agy smoke test memo
@@ -18,6 +19,5 @@ rules-go	summarize the rules in three bullets
 rules-rails	summarize the rules in three bullets
 rules-react	summarize the rules in three bullets
 rules-typescript	summarize the rules in three bullets
-sharpen	make calc.sh handle decimals
 why	why does calc.sh have a mul subcommand?
 worktree-cleanup	.
