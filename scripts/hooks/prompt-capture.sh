@@ -10,10 +10,10 @@
 #
 # Orca adds its own text around the owner's words: `[Orca: ...]` lines with
 # their `<<<`/`>>>` quotes, the `## First run` rules, `──── From:` mail, and
-# the `[Orca rules update: ...]`, `[Your SOUL.md ...]` and `[Your MEMORY.md
-# ...]` documents. Those parts are cut before matching, and only what is left
-# is stored; a prompt that is all Orca text, or an Orca worker dispatch, is
-# not stored. Mail runs to its closing rule or to the end of the prompt; a
+# the `[Orca rules update: ...]`, `[Your SOUL.md ...]`, `[Your MEMORY.md
+# ...]` and `[Your memory/ topic files ...]` documents. Those parts are cut
+# before matching, and only what is left is stored; a prompt that is all Orca
+# text, or an Orca worker dispatch, is not stored. Mail runs to its closing rule or to the end of the prompt; a
 # document runs to the next Orca block or to the end of the prompt. Any other
 # block whose end cannot be found is kept, since a stored false positive
 # can be dropped by retro but a missed correction cannot be recovered. The
@@ -40,7 +40,7 @@ case "$prompt" in "You are working inside Orca, a multi-agent IDE."*) exit 0 ;; 
 # printed back when its closing line never comes.
 strip_orca() {
   awk '
-    BEGIN { block = "^(\\[Orca: |\\[Orca rules update: |\\[Your (SOUL|MEMORY)\\.md |──── From: )" }
+    BEGIN { block = "^(\\[Orca: |\\[Orca rules update: |\\[Your (SOUL|MEMORY)\\.md |\\[Your memory/ topic files |──── From: )" }
     function flush() { printf "%s", buf; buf = "" }
     function keep(line) { buf = buf line "\n" }
     mode == "mail" { if ($0 ~ /^(─)+$/) mode = ""; next }
@@ -56,7 +56,7 @@ strip_orca() {
     mode == "doc" && $0 !~ block { next }
     { flush(); mode = "" }
     /^──── From: / { mode = "mail"; next }
-    /^\[(Orca rules update: |Your (SOUL|MEMORY)\.md )/ { mode = "doc"; next }
+    /^\[(Orca rules update: |Your (SOUL|MEMORY)\.md |Your memory\/ topic files )/ { mode = "doc"; next }
     /^\[Orca: / { mode = /first run/ ? "rules" : "orca"; if (mode == "rules") keep($0); next }
     { print }
     END { flush() }
