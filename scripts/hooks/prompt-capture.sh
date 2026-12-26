@@ -78,6 +78,14 @@ case "$prompt" in /*) exit 0 ;; esac
 # the review-screen feedback Markdown that the user pastes back verbatim.
 printf '%s' "$prompt" | grep -qE '^[[:space:]]*(<[A-Za-z][A-Za-z-]*[[:space:]>/]|# レビューフィードバック:)' && exit 0
 
+# Nor is a brief written for another agent: three or more lines that open
+# with a Markdown heading, or with a role ("あなたは…", "You are …") in the
+# first three lines. The owner's corrections do not assign Claude a role.
+printf '%s\n' "$prompt" | awk '
+  NF { n++; if (n == 1 && /^# /) brief = 1; if (n <= 3 && (/^あなたは/ || /^You are /)) brief = 1 }
+  END { exit !(brief && n >= 3) }
+' && exit 0
+
 markers='違う|ちがう|そうじゃなく|じゃなくて|ではなく|しないで|やめて|やり直し|覚えて|忘れないで|さっきも|前も言った|何度も言|^no[,. ]|not that|don.t (do|use)|stop (doing|using)|instead of|^actually[, ]|remember (this|that|:)|i (already|just) (said|told)|as i said'
 printf '%s' "$prompt" | grep -qiE "$markers" || exit 0
 
