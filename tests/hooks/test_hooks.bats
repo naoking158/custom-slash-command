@@ -129,7 +129,7 @@ payload() {
   [ ! -e "$MY_TOOLKIT_DATA/corrections.jsonl" ]
 }
 
-@test "prompt-capture: a short correction that starts with あなたは IS captured" {
+@test "prompt-capture: a short correction that starts with a role word IS captured" {
   run bash "$PROMPT_CAPTURE" < <(printf '%s' "$(payload '"あなたはさっきも同じことをした。\nmock ではなく実 DB で試して"')")
   [ "$status" -eq 0 ]
   [ -f "$MY_TOOLKIT_DATA/corrections.jsonl" ]
