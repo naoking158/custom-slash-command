@@ -179,7 +179,8 @@ make_prs() {
 }
 
 # fake_gh — answers the read-only calls the script makes from $FAKE/prs.json and
-# logs them to $FAKE/gh.calls. Fails every call when $FAKE/gh-fail exists.
+# logs them to $FAKE/gh.calls. Fails every call when $FAKE/gh-fail exists, and
+# every `gh api` call with the 404 body on stdout when $FAKE/api-404 exists.
 fake_gh() {
   fake_bin "$TMP/bin/gh" <<'SH'
 #!/bin/bash
@@ -202,6 +203,7 @@ case "$1 $2" in
   "pr view")
     answer '.[] | select(.number == $n)' --argjson n "$3" ;;
   "api --paginate")
+    [ -f "$FAKE/api-404" ] && { echo '{"message":"Not Found","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
     IFS=/ read -r _ _ _ _ n _ <<<"$3"
     case "$3" in
       */comments) jq --argjson n "$n" '.[] | select(.number == $n) | .rest_comments' "$FAKE/prs.json" ;;
@@ -250,6 +252,23 @@ SH
   [ "${lines[2]}" = "レビューの往復数: 読めた 4（1回 2、2回 2、平均 1.5）、不明 1" ]
   [ "${lines[4]}" = "人間の差し戻し: auto/ の PR 0、人間のコメントか変更要求 0、マージせずに閉じた 0、不明のリポジトリ 1（o/r）" ]
   [ "${lines[5]}" = "マージ後の手戻り: auto/ の PR を取り消したコミット 0、auto/ と結びつかない revert 0、不明のリポジトリ 1（o/r）" ]
+}
+
+@test "a repository whose comments gh cannot read is unknown, without a jq error" {
+  touch "$TMP/api-404"
+  run -0 --separate-stderr bash "$METRICS" --checkout "$REPO"
+  [ "$stderr" = "" ]
+  [ "${lines[4]}" = "人間の差し戻し: auto/ の PR 0、人間のコメントか変更要求 0、マージせずに閉じた 0、不明のリポジトリ 1（o/r）" ]
+}
+
+@test "text after the name on the Repository line is not part of the repository" {
+  tsv_goal o/r comma 2026-11-22 </dev/null
+  sed -i.bak 's|o/r |o/r, x/y |' "$TSV_DIR/goal.md"
+  tsv_goal o/r paren 2026-11-22 </dev/null
+  sed -i.bak 's|o/r |o/r（ほかに x/y） |' "$TSV_DIR/goal.md"
+  run -0 --separate-stderr bash "$METRICS"
+  [ "${lines[5]}" = "マージ後の手戻り: auto/ の PR を取り消したコミット 0、auto/ と結びつかない revert 0、不明のリポジトリ 1（o/r）" ]
+  [ "$(grep -c '^pr list' "$TMP/gh.calls")" -eq 1 ]
 }
 
 @test "a revert whose body names the commit after its first line is counted" {

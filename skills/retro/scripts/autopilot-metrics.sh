@@ -13,7 +13,8 @@
 #
 # Progress logs live in <state-dir>/<owner>-<name>/<goal>/ (default state dir
 # ~/.local/state/autopilot). A goal is in the period when the date on the
-# `Started:` line of its goal.md is; its repository is the `Repository:` line.
+# `Started:` line of its goal.md is; its repository is the
+# owner/name right after `Repository:`; text after that name is ignored.
 # A task logged in the goal's tasks.tsv (written by autopilot's log-task.sh) is
 # read from there: the last row of its task_id wins, review_rounds is the count
 # and verify the outcome (fail and unknown values are 不明). Other tasks are
@@ -33,8 +34,8 @@
 # whose `This reverts commit <sha>` names an auto/ PR's merge commit, or whose
 # `Revert "... (#N)"` subject names an auto/ PR.
 #
-# gh is used read-only. A repository whose PR list gh cannot read, or that has
-# no --checkout for the git metric, is reported under 不明のリポジトリ.
+# gh is used read-only. A repository whose PRs gh cannot read, or that has no
+# --checkout for the git metric, is reported under 不明のリポジトリ.
 #
 # Exit status: 0 printed the report, 2 usage error.
 # Environment: MY_METRICS_TODAY (YYYY-MM-DD) overrides today, for tests.
@@ -136,7 +137,7 @@ parse_goal() {
                 end)
           end ) as $logged
     | {
-        repo: ($goal | capture("Repository: *(?<r>[^ \\n]+)").r // null),
+        repo: ($goal | capture("Repository: *(?<r>[A-Za-z0-9-]+/[A-Za-z0-9._-]+)").r // null),
         started: ($goal | capture("Started: *(?<d>[0-9]{4}-[0-9]{2}-[0-9]{2})").d // null),
         tasks: [ ($tasks + $logged)[] ]
       }'
@@ -201,12 +202,15 @@ pr_is_auto() {
 # human_pushback <owner/name> <number> <PR author> — prints true/false: whether
 # someone other than the PR author, and not a bot, commented on the PR or left
 # a COMMENTED / CHANGES_REQUESTED review. Bots are told by the REST user.type.
+# Fails when gh cannot read either: gh api prints the error body on stdout.
 human_pushback() {
   local filter='map(select(.user.type != "Bot" and .user.login != $a and
     ((.state // "COMMENTED") == "COMMENTED" or .state == "CHANGES_REQUESTED"))) | length'
   local c r
-  c="$(gh api --paginate "repos/$1/issues/$2/comments" 2>/dev/null | jq -s --arg a "$3" "add // [] | $filter")" || return 1
-  r="$(gh api --paginate "repos/$1/pulls/$2/reviews" 2>/dev/null | jq -s --arg a "$3" "add // [] | $filter")" || return 1
+  c="$(gh api --paginate "repos/$1/issues/$2/comments" 2>/dev/null)" || return 1
+  r="$(gh api --paginate "repos/$1/pulls/$2/reviews" 2>/dev/null)" || return 1
+  c="$(jq -s --arg a "$3" "add // [] | $filter" <<<"$c")" || return 1
+  r="$(jq -s --arg a "$3" "add // [] | $filter" <<<"$r")" || return 1
   [ -n "$c" ] && [ -n "$r" ] || return 1
   if [ "$c" -gt 0 ] || [ "$r" -gt 0 ]; then echo true; else echo false; fi
 }
