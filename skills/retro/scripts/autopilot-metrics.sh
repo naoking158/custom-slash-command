@@ -13,8 +13,8 @@
 #
 # Progress logs live in <state-dir>/<owner>-<name>/<goal>/ (default state dir
 # ~/.local/state/autopilot). A goal is in the period when the date on the
-# `Started:` line of its goal.md is; its repository is the first
-# owner/name on the `Repository:` line; text after that name is ignored.
+# `Started:` line of its goal.md is; its repository is the
+# owner/name right after `Repository:`; text after that name is ignored.
 # A task logged in the goal's tasks.tsv (written by autopilot's log-task.sh) is
 # read from there: the last row of its task_id wins, review_rounds is the count
 # and verify the outcome (fail and unknown values are 不明). Other tasks are
