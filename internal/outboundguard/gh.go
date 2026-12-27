@@ -335,8 +335,20 @@ func (g *guard) ghPR(c *Call, name string, args []string, opts []option, text st
 		return
 	}
 	const why = "ship-unprotected の repository では、確かめた head にマージを固定する。"
+	if !slices.Equal(expandGhAlias(c.Args, c.Getenv, g.env.Home), c.Args) {
+		decide("deny", why+"gh の alias では固定できない。gh pr merge と書く")
+	}
 	if slices.Contains(c.Args, "--") {
 		decide("deny", why+"-- の後には --match-head-commit を付けられない。-- を外す")
+	}
+	gr := ghGrammars[name]
+	for _, o := range opts {
+		if o.is("auto") {
+			decide("deny", why+"--auto は使わない。check が通った今、そのままマージする")
+		}
+		if !o.hasValue && (o.long && gr.takesValue(o.name) || !o.long && strings.Contains(gr.value, o.name)) {
+			decide("deny", why+"値のない "+o.name+" が --match-head-commit を値として取ってしまう")
+		}
 	}
 	selector := ""
 	if pos := arguments(toWords(args[2:]), opts); len(pos) > 0 {

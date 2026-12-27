@@ -84,7 +84,8 @@
 #           With ship-unprotected, `gh pr merge` runs only when the real gh
 #           shows every check on the PR's head passed (SUCCESS, NEUTRAL,
 #           SKIPPED) and at least one succeeded, pinned to that head with
-#           --match-head-commit (a different one given is denied); anything
+#           --match-head-commit (a different one given, --auto, a gh alias,
+#           -- and an option left without its value are denied); anything
 #           it cannot read is denied, and so is a merge through the API.
 #   Both modes allow --force-with-lease to a branch whose PR is a draft.
 #
