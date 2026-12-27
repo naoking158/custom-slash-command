@@ -65,7 +65,8 @@ func main() {
 			usage()
 		}
 		outboundguard.GitPath = realProgram("git")
-		shim(realProgram("gh"), os.Args[3:], func(c *outboundguard.Call) string {
+		outboundguard.GhPath = realProgram("gh")
+		shim(outboundguard.GhPath, os.Args[3:], func(c *outboundguard.Call) string {
 			return outboundguard.JudgeGh(c, env(libDir(os.Args[2])))
 		}, os.Args[3:])
 	case "git-shim":

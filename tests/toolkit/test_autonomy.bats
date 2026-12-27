@@ -9,6 +9,9 @@
 #   - When GitHub gives no answer, an earlier record stands; a stale or future
 #     one does not count.
 #   - The gh shim denies a merge in a configured repository that has no record.
+#   - A ship-unprotected line is ship without asking GitHub about rulesets; the
+#     gh shim then merges only a PR whose checks all passed. A ship line does
+#     not imply it.
 
 bats_require_minimum_version 1.5.0
 
@@ -38,6 +41,9 @@ case "${GH_FAIL:-}" in
   "") ;;
   404) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
   *) echo "gh: connection refused" >&2; exit 1 ;;
+esac
+case "$1 $2" in
+  "pr view") echo "{\"statusCheckRollup\":[{\"__typename\":\"CheckRun\",\"name\":\"test\",\"status\":\"COMPLETED\",\"conclusion\":\"${GH_CONCLUSION:-SUCCESS}\"}]}"; exit 0 ;;
 esac
 case "$2" in
   repos/*/rules/branches/main) for rule in $GH_RULES; do echo "$rule 7"; done ;;
@@ -127,5 +133,34 @@ record() {
   record "$(date +%s)"
   run --separate-stderr bash -c 'cd "$1" && PATH="$2:$PATH" gh pr merge 3 --squash' _ "$REPO" "$SHIMS"
   [ "$status" -eq 0 ]
+  grep -qx 'pr merge 3 --squash' "$GH_LOG"
+}
+
+@test "a ship-unprotected repository is ship without a ruleset check" {
+  echo 'ship-unprotected me/app' >"$MY_AUTONOMY_CONF"
+  run --separate-stderr bash "$AUTONOMY" "$REPO"
+  [ "$status" -eq 0 ]
+  [ "$output" = "ship me/app" ]
+  [[ "$stderr" == *"ship-unprotected"* ]]
+  [ ! -e "$GH_LOG" ]
+  [ ! -e "$RECORD" ]
+}
+
+@test "a ship line does not make a repository without rulesets ship-unprotected" {
+  GH_FAIL=404 run --separate-stderr bash "$AUTONOMY" "$REPO"
+  [ "$output" = "strict me/app" ]
+  [[ "$stderr" != *"ship-unprotected"* ]]
+}
+
+@test "guard: a ship-unprotected repository merges only a PR whose checks passed" {
+  echo 'ship-unprotected me/app' >"$MY_AUTONOMY_CONF"
+  GH_CONCLUSION=FAILURE run --separate-stderr bash -c 'cd "$1" && PATH="$2:$PATH" gh pr merge 3 --squash' _ "$REPO" "$SHIMS"
+  [ "$status" -eq 1 ]
+  [[ "$stderr" == *"ship-unprotected"* ]]
+  ! grep -q 'pr merge' "$GH_LOG"
+
+  run --separate-stderr bash -c 'cd "$1" && PATH="$2:$PATH" gh pr merge 3 --squash' _ "$REPO" "$SHIMS"
+  [ "$status" -eq 0 ]
+  grep -qx 'pr view --json headRefOid,statusCheckRollup 3 -R me/app' "$GH_LOG"
   grep -qx 'pr merge 3 --squash' "$GH_LOG"
 }
