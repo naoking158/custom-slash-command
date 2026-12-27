@@ -248,6 +248,7 @@ func newFx(t *testing.T) *fx {
 	f.write("gitconfig", cfg.String())
 	f.write("stub/gh", "#!/bin/sh\nprintf '%s\\n' \"$*\" >>\""+tmp+"/gh.log\"\n"+
 		"if [ \"$1 $2\" = \"pr list\" ]; then [ -e \""+tmp+"/gh.fail\" ] && exit 1; cat \""+tmp+"/prs.json\" 2>/dev/null || echo '[]'; exit 0; fi\n"+
+		"if [ \"$1 $2\" = \"pr view\" ]; then [ -e \""+tmp+"/gh.fail\" ] && exit 1; cat \""+tmp+"/checks.json\" 2>/dev/null || echo '{}'; exit 0; fi\n"+
 		"cat >>\""+tmp+"/gh.stdin\" 2>/dev/null || true\n")
 	f.write("stub/sudo", "#!/bin/sh\necho 'sudo is not run in the tests' >&2\nexit 1\n")
 	for _, s := range []string{"stub/gh", "stub/sudo"} {
@@ -295,6 +296,29 @@ func (f *fx) shipRepo() {
 	f.git("-C", f.repo, "remote", "set-url", "origin", "git@github.com:me/app.git")
 	f.write("autonomy.conf", "ship me/*\n")
 }
+
+// unprotectedRepo opts REPO into ship mode as work/app with a
+// ship-unprotected line; work/app has no ship-ready record.
+func (f *fx) unprotectedRepo() {
+	f.git("-C", f.repo, "remote", "set-url", "origin", "git@github.com:work/app.git")
+	f.write("autonomy.conf", "ship-unprotected work/app\n")
+}
+
+// checks makes the stub gh answer gh pr view with a PR whose head has the
+// given statusCheckRollup.
+func (f *fx) checks(rollup string) {
+	f.write("checks.json", `{"headRefOid":"`+headSHA+`","statusCheckRollup":`+rollup+`}`)
+}
+
+const (
+	headSHA      = "0123456789abcdef0123456789abcdef01234567"
+	checkPassed  = `{"__typename":"CheckRun","name":"test","status":"COMPLETED","conclusion":"SUCCESS"}`
+	checkSkipped = `{"__typename":"CheckRun","name":"windows","status":"COMPLETED","conclusion":"SKIPPED"}`
+	checkFailed  = `{"__typename":"CheckRun","name":"lint","status":"COMPLETED","conclusion":"FAILURE"}`
+	checkRunning = `{"__typename":"CheckRun","name":"test","status":"IN_PROGRESS","conclusion":""}`
+	statusPassed = `{"__typename":"StatusContext","context":"ci/x","state":"SUCCESS"}`
+	statusWaits  = `{"__typename":"StatusContext","context":"ci/x","state":"PENDING"}`
+)
 
 // mainAndWorktree puts REPO on main and adds WT, a worktree on feature/x.
 func (f *fx) mainAndWorktree() {
@@ -1357,6 +1381,110 @@ var guardTests = []struct {
 	{"ship: leak checks still apply", func(f *fx) {
 		f.shipRepo()
 		f.guard(`gh pr create --title t --body "see /Users/me/x.md"`).deny()
+	}},
+	{"ship-unprotected: a ship line without a ruleset record stays strict", func(f *fx) {
+		f.git("-C", f.repo, "remote", "set-url", "origin", "git@github.com:work/app.git")
+		f.write("autonomy.conf", "ship work/*\n")
+		f.checks("[" + checkPassed + "]")
+		f.guard(`gh pr merge 3 --squash`).deny()
+		f.guard(`gh pr create --title t --body b`).deny()
+	}},
+	{"ship-unprotected: a line for another repository, or a glob, leaves this one strict", func(f *fx) {
+		f.git("-C", f.repo, "remote", "set-url", "origin", "git@github.com:work/app.git")
+		f.checks("[" + checkPassed + "]")
+		for _, line := range []string{"ship-unprotected work/other", "ship-unprotected work/*", "ship-unprotected *"} {
+			f.write("autonomy.conf", line+"\n")
+			f.guard(`gh pr merge 3 --squash`).deny()
+		}
+	}},
+	{"ship-unprotected: non-draft PR, ready and a merge whose checks passed are allowed", func(f *fx) {
+		f.unprotectedRepo()
+		f.checks("[" + checkPassed + "," + checkSkipped + "," + statusPassed + "]")
+		f.guard(`gh pr create --title t --body b`).allow()
+		f.guard(`gh pr ready 3`).allow()
+		f.guard(`gh pr merge 3 --squash --delete-branch`).allow()
+		f.guard(`gh pr merge https://github.com/work/app/pull/3 --squash`).allow()
+		f.guard(`gh pr merge --squash`).allow()
+		f.guard(`gh pr merge 4 -R work/app --squash`).allow()
+		log, _ := os.ReadFile(filepath.Join(f.tmp, "gh.log"))
+		pin := " --match-head-commit " + headSHA + "\n"
+		for _, want := range []string{"pr view --json headRefOid,statusCheckRollup 3\n", "pr merge 3 --squash --delete-branch" + pin,
+			"pr view --json headRefOid,statusCheckRollup\n", "pr merge --squash" + pin,
+			"pr view --json headRefOid,statusCheckRollup 4 -R work/app\n", "pr merge 4 -R work/app --squash" + pin} {
+			if !strings.Contains(string(log), want) {
+				f.t.Fatalf("gh.log lacks %q:\n%s", want, log)
+			}
+		}
+	}},
+	{"ship-unprotected: a merge is denied unless every check passed", func(f *fx) {
+		f.unprotectedRepo()
+		for _, rollup := range []string{
+			"[" + checkPassed + "," + checkFailed + "]",
+			"[" + checkRunning + "]",
+			"[" + checkPassed + "," + statusWaits + "]",
+			"[]",
+			"[" + checkSkipped + "]",
+			`[{"__typename":"Other","name":"x"}]`,
+		} {
+			f.checks(rollup)
+			f.guard(`gh pr merge 3 --squash`).deny()
+			f.guard(`gh pr merge 3 --auto --squash`).deny()
+		}
+		f.checks("[" + checkFailed + "]")
+		f.guard(`gh pr merge 3 --squash`).deny()
+		if !strings.Contains(f.out, "lint") {
+			f.t.Fatalf("the reason does not name the failed check: %q", f.out)
+		}
+		f.guard(`gh pr merge 3 --disable-auto=false --squash`).deny()
+	}},
+	{"ship-unprotected: the merge is pinned to the head whose checks passed", func(f *fx) {
+		f.unprotectedRepo()
+		f.checks("[" + checkPassed + "]")
+		f.guard(`gh pr merge 3 --squash --match-head-commit ` + headSHA).allow()
+		f.guard(`gh pr merge 3 --squash --match-head-commit=` + headSHA).allow()
+		log, _ := os.ReadFile(filepath.Join(f.tmp, "gh.log"))
+		if strings.Count(string(log), headSHA) != 2 || !strings.Contains(string(log), "pr merge 3 --squash --match-head-commit "+headSHA+"\n") {
+			f.t.Fatalf("a given --match-head-commit is not passed on as it is:\n%s", log)
+		}
+		f.guard(`gh pr merge 3 --squash --match-head-commit ffffffffffffffffffffffffffffffffffffffff`).deny()
+		f.guard(`gh pr merge 3 --squash --match-head-commit ` + headSHA[:7]).deny()
+		f.guard(`gh pr merge --squash -- 3`).deny()
+		f.guard(`gh pr merge 3 --squash --auto`).deny()
+		f.guard(`gh pr merge 3 --squash --subject`).deny()
+		f.guard(`gh pr merge 3 --squash -t`).deny()
+		f.write("home/.config/gh/config.yml", "aliases:\n    m: pr merge -t $1 -b $2\n    sq: pr merge --squash\n")
+		home := filepath.Join(f.tmp, "home")
+		f.env.Home = &home
+		f.extraEnv = append(f.extraEnv, "GH_CONFIG_DIR="+filepath.Join(home, ".config/gh"))
+		f.guard(`gh m`).deny()
+		f.guard(`gh sq 3`).deny()
+		f.write("checks.json", `{"statusCheckRollup":[`+checkPassed+`]}`)
+		f.guard(`gh pr merge 3 --squash`).deny()
+		f.write("checks.json", `{"headRefOid":"abc","statusCheckRollup":[`+checkPassed+`]}`)
+		f.guard(`gh pr merge 3 --squash`).deny()
+	}},
+	{"ship-unprotected: a merge is denied when the checks cannot be read", func(f *fx) {
+		f.unprotectedRepo()
+		f.checks("[" + checkPassed + "]")
+		f.write("gh.fail", "")
+		f.guard(`gh pr merge 3 --squash`).deny()
+		f.write("checks.json", "not json")
+		_ = os.Remove(filepath.Join(f.tmp, "gh.fail"))
+		f.guard(`gh pr merge 3 --squash`).deny()
+	}},
+	{"ship-unprotected: merging through the API is denied", func(f *fx) {
+		f.unprotectedRepo()
+		f.checks("[" + checkPassed + "]")
+		f.guard(`gh api -X PUT repos/work/app/pulls/3/merge`).deny()
+		f.guard(`gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: "x"}) { clientMutationId } }'`).deny()
+	}},
+	{"ship-unprotected: pushing to the default branch and force pushes are still denied", func(f *fx) {
+		f.unprotectedRepo()
+		f.checks("[" + checkPassed + "]")
+		f.guard(`git push origin main`).deny()
+		f.guard(`git push --force origin feature/x`).deny()
+		f.guard(`git push origin +feature/x`).deny()
+		f.guard(`git push --force-with-lease origin feature/x`).deny()
 	}},
 	{"ship cwd: gh -R naming another repo is judged as that repo", func(f *fx) {
 		f.shipRepo()

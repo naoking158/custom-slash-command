@@ -194,10 +194,31 @@ not on gets every `git push` and `gh pr`/`api`/`issue`/`release`/`gist`/
 
 Every repository is **strict** unless the machine-local
 `~/.claude/my-toolkit/autonomy.conf` opts it into **ship** with a line
-`ship <owner/name glob>`. Strict keeps PRs as drafts for a human to land;
+`ship <owner/name glob>` and GitHub rulesets on its default branch require a
+pull request and status checks (`scripts/lib/autonomy.sh <dir>` checks and
+records that for 7 days). Strict keeps PRs as drafts for a human to land;
 ship lets the agent open normal PRs and merge them once CI is green.
 `scripts/lib/autonomy.sh <dir>` prints a checkout's mode. The config stays
 off the repository so it never names private repositories.
+
+A repository whose plan has no rulesets (a private repository on GitHub
+Free) can be opted in with a separate line instead, naming exactly one
+repository (no glob):
+
+```
+ship-unprotected <owner/name>
+```
+
+It is ship without the ruleset check, and the gh shim stands in for the
+required checks: `gh pr merge` runs only when every check on the PR's head
+commit passed (success, neutral or skipped) and at least one succeeded, and
+is denied when gh cannot show them; a merge through `gh api` is denied. The
+shim pins the merge to the head it checked by adding `--match-head-commit
+<sha>`, so GitHub refuses it if the head moved since; a different
+`--match-head-commit`, `--auto`, a gh alias and `--` are denied there. Pushes to the default branch and force pushes stay
+denied as in every mode. A `ship` line never implies `ship-unprotected`. The
+guard catches mistakes, not a determined agent: with nothing on the server
+side, only this guard stands between the agent and the default branch.
 
 ### Setup for `/my:autopilot`
 

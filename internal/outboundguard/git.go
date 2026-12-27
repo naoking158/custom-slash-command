@@ -224,8 +224,9 @@ func (g *guard) prePush(c *Call) {
 	}
 }
 
-// GhPath is the gh the pre-push hook asks for a branch's pull requests: the
-// real one, not the shim in front of it. Empty when there is none.
+// GhPath is the gh the pre-push hook asks for a branch's pull requests and
+// the gh shim asks for a pull request's checks: the real one, not the shim in
+// front of it. Empty when there is none.
 var GhPath string
 
 var remoteRepo = regexp.MustCompile(`^(?:[a-z][a-z0-9+.-]*://(?:[^@/]+@)?([A-Za-z0-9][A-Za-z0-9.-]*)(?::[0-9]+)?/|(?:[^@/:]+@)?([A-Za-z0-9][A-Za-z0-9.-]*):)([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?$`)

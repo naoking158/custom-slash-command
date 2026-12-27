@@ -1,12 +1,16 @@
 package outboundguard
 
 import (
+	"context"
+	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
 	"strings"
+	"time"
 )
 
 // Call is one run of git or gh as the shim or a git hook sees it: the
@@ -17,9 +21,13 @@ type Call struct {
 	Args   []string
 	Dir    string
 	Getenv func(string) string
-	stdin  func() []byte
-	read   bool
-	data   []byte
+	// Extra is what the judgment adds to the arguments the real program
+	// runs with: the head a merge in a ship-unprotected repository is pinned
+	// to.
+	Extra []string
+	stdin func() []byte
+	read  bool
+	data  []byte
 }
 
 // NewCall returns a Call whose standard input is read by stdin when the
@@ -136,6 +144,7 @@ func commandFirst(args []string) []string {
 }
 
 var (
+	fullSHA = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 	apiRef  = regexp.MustCompile(`(^|/)git/refs([/?[:space:]]|$)|updateRef|createRef|deleteRef|updateRefs`)
 	pullURL = regexp.MustCompile(`https?://[^/[:space:]]+/([^/[:space:]]+/[^/[:space:]]+)/pull/`)
 	apiRepo = regexp.MustCompile(`(^|/)repos/([^/[:space:]]+)/([^/?#[:space:]]+)`)
@@ -318,11 +327,61 @@ func (g *guard) ghPR(c *Call, name string, args []string, opts []option, text st
 			repos = append(repos, o.value)
 		}
 	}
-	g.judgeRepos(c, reason, repos, namedRepos(args))
+	unprotected := g.judgeRepos(c, reason, repos, namedRepos(args))
+	if name != "pr merge" {
+		return
+	}
+	if len(unprotected) == 0 {
+		return
+	}
+	const why = "ship-unprotected の repository では、確かめた head にマージを固定する。"
+	if !slices.Equal(expandGhAlias(c.Args, c.Getenv, g.env.Home), c.Args) {
+		decide("deny", why+"gh の alias では固定できない。gh pr merge と書く")
+	}
+	if slices.Contains(c.Args, "--") {
+		decide("deny", why+"-- の後には --match-head-commit を付けられない。-- を外す")
+	}
+	gr := ghGrammars[name]
+	for _, o := range opts {
+		if o.is("auto") {
+			decide("deny", why+"--auto は使わない。check が通った今、そのままマージする")
+		}
+		if !o.hasValue && (o.long && gr.takesValue(o.name) || !o.long && strings.Contains(gr.value, o.name)) {
+			decide("deny", why+"値のない "+o.name+" が --match-head-commit を値として取ってしまう")
+		}
+	}
+	selector := ""
+	if pos := arguments(toWords(args[2:]), opts); len(pos) > 0 {
+		selector = args[2+pos[0]]
+	}
+	head := ""
+	for _, repo := range unprotected {
+		if len(repos) == 0 {
+			repo = ""
+		}
+		h := checksPassed(c, repo, selector)
+		if head != "" && h != head {
+			decide("deny", why+"確かめた PR の head が 1 つに決まらない")
+		}
+		head = h
+	}
+	given := false
+	for _, o := range opts {
+		if o.is("match-head-commit") {
+			if !o.hasValue || o.value != head {
+				decide("deny", why+"--match-head-commit が確かめた head "+head+" と違う")
+			}
+			given = true
+		}
+	}
+	if !given {
+		c.Extra = append(c.Extra, "--match-head-commit", head)
+	}
 }
 
-// judgeRepos denies with reason unless every repository gh acts on is ship.
-func (g *guard) judgeRepos(c *Call, reason string, repos, also []string) {
+// judgeRepos denies with reason unless every repository gh acts on is ship
+// or ship-unprotected, and returns the ship-unprotected ones.
+func (g *guard) judgeRepos(c *Call, reason string, repos, also []string) (unprotected []string) {
 	targets := repos
 	fromDir := false
 	if len(targets) == 0 {
@@ -334,7 +393,11 @@ func (g *guard) judgeRepos(c *Call, reason string, repos, also []string) {
 	}
 	targets = append(targets, also...)
 	for i, repo := range targets {
-		if g.autonomyMode(repo) != "strict" {
+		switch g.autonomyMode(repo) {
+		case "ship":
+			continue
+		case "ship-unprotected":
+			unprotected = append(unprotected, repo)
 			continue
 		}
 		if g.shipConfigured(repo) {
@@ -346,6 +409,72 @@ func (g *guard) judgeRepos(c *Call, reason string, repos, also []string) {
 		}
 		decide("deny", reason)
 	}
+	return unprotected
+}
+
+// checksPassed denies a merge in a ship-unprotected repository, where no
+// ruleset makes GitHub wait for CI, unless the checks on the head commit of
+// the pull request the merge names (selector; "" is the branch of the
+// directory gh runs in) all passed and at least one succeeded. The real gh is
+// asked in the merge's directory and environment, with -R only when the merge
+// was given one (repo; "" otherwise), so that it finds the pull request as
+// the merge does. Whatever cannot be read is denied. It returns the head
+// commit the checks are on; ghPR pins the merge to it with
+// --match-head-commit, so that GitHub refuses a head that moved since.
+func checksPassed(c *Call, repo, selector string) string {
+	why := "ship-unprotected（ruleset で CI を必須にしていない）の repository では、CI が通った PR だけマージする。"
+	if GhPath == "" {
+		decide("deny", why+"gh が shim の後の PATH になく、checks を確かめられない")
+	}
+	args := []string{"pr", "view", "--json", "headRefOid,statusCheckRollup"}
+	if selector != "" {
+		args = append(args, selector)
+	}
+	if repo != "" {
+		args = append(args, "-R", repo)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, GhPath, args...)
+	cmd.Dir = c.Dir
+	out, err := cmd.Output()
+	var pr struct {
+		HeadRefOid        string `json:"headRefOid"`
+		StatusCheckRollup []struct {
+			Typename   string `json:"__typename"`
+			Name       string `json:"name"`
+			Context    string `json:"context"`
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
+			State      string `json:"state"`
+		} `json:"statusCheckRollup"`
+	}
+	if err != nil || json.Unmarshal(out, &pr) != nil {
+		decide("deny", why+"gh pr view が失敗し、checks を確かめられない")
+	}
+	succeeded := false
+	for _, ck := range pr.StatusCheckRollup {
+		passed := false
+		label := ck.Name
+		switch ck.Typename {
+		case "CheckRun":
+			passed = ck.Status == "COMPLETED" && (ck.Conclusion == "SUCCESS" || ck.Conclusion == "NEUTRAL" || ck.Conclusion == "SKIPPED")
+			succeeded = succeeded || ck.Status == "COMPLETED" && ck.Conclusion == "SUCCESS"
+		case "StatusContext":
+			passed, label = ck.State == "SUCCESS", ck.Context
+			succeeded = succeeded || passed
+		}
+		if !passed {
+			decide("deny", why+"check "+label+" が通っていない（"+strings.TrimSpace(ck.Status+" "+ck.Conclusion+" "+ck.State)+"）。gh pr checks で待ってからマージする")
+		}
+	}
+	if !succeeded {
+		decide("deny", why+"PR の head に成功した check が 1 つもない")
+	}
+	if !fullSHA.MatchString(pr.HeadRefOid) {
+		decide("deny", why+"PR の head の commit が分からない")
+	}
+	return pr.HeadRefOid
 }
 
 // namedRepos returns the repositories gh's arguments name besides -R: pull
@@ -399,8 +528,8 @@ func (g *guard) ghAPI(c *Call, words []word, opts []option) {
 		}
 	}
 	text := strings.Join(sent, "\n")
-	reason := ""
-	if anyLine(text, apiMerge) {
+	reason, merge := "", anyLine(text, apiMerge)
+	if merge {
 		reason = "API 経由でも PR をマージしない"
 	} else if anyLine(text, apiReady) {
 		reason = "API 経由でも PR を ready にしない"
@@ -410,7 +539,9 @@ func (g *guard) ghAPI(c *Call, words []word, opts []option) {
 		for _, w := range words {
 			also = append(also, namedRepos([]string{w.text})...)
 		}
-		g.judgeRepos(c, reason, nil, also)
+		if unprotected := g.judgeRepos(c, reason, nil, also); len(unprotected) > 0 && merge {
+			decide("deny", unprotected[0]+" は ship-unprotected なので、CI を確かめる gh pr merge でマージする。API 経由ではマージしない")
+		}
 	}
 	if !apiWrites(opts) {
 		return

@@ -65,9 +65,10 @@ func main() {
 			usage()
 		}
 		outboundguard.GitPath = realProgram("git")
-		shim(realProgram("gh"), os.Args[3:], func(c *outboundguard.Call) string {
+		outboundguard.GhPath = realProgram("gh")
+		shim(outboundguard.GhPath, os.Args[3:], func(c *outboundguard.Call) string {
 			return outboundguard.JudgeGh(c, env(libDir(os.Args[2])))
-		}, os.Args[3:])
+		}, func(c *outboundguard.Call) []string { return append(os.Args[3:len(os.Args):len(os.Args)], c.Extra...) })
 	case "git-shim":
 		if len(os.Args) < 3 {
 			usage()
@@ -87,7 +88,7 @@ func main() {
 				os.Unsetenv(outboundguard.LeaseEnv)
 			}
 			return reason
-		}, outboundguard.ShimArgs(args, hooks))
+		}, func(*outboundguard.Call) []string { return outboundguard.ShimArgs(args, hooks) })
 	case "git-hooks":
 		if len(os.Args) != 3 {
 			usage()
@@ -145,14 +146,15 @@ func readStdin() []byte {
 	return data
 }
 
-// shim judges a call and runs prog, the real program, with runArgs, or
-// stops it.
-func shim(prog string, args []string, judge func(*outboundguard.Call) string, runArgs []string) {
+// shim judges a call and runs prog, the real program, with the arguments
+// runArgsOf gives for the judged call, or stops it.
+func shim(prog string, args []string, judge func(*outboundguard.Call) string, runArgsOf func(*outboundguard.Call) []string) {
 	dir, _ := os.Getwd()
 	c := outboundguard.NewCall(args, dir, os.Getenv, readStdin)
 	if reason := judge(c); reason != "" {
 		deny(reason)
 	}
+	runArgs := runArgsOf(c)
 	data, read := c.Stdin()
 	if !read && runtime.GOOS != "windows" {
 		err := syscall.Exec(prog, append([]string{filepath.Base(prog)}, runArgs...), os.Environ())

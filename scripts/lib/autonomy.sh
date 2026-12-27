@@ -7,6 +7,11 @@
 #     `ship <owner/name glob>`;
 #   - the last check found that GitHub rulesets on its default branch require
 #     a pull request and status checks.
+# A line `ship-unprotected <owner/name>` instead puts a repository in ship
+# mode without the ruleset check, for one whose plan has no rulesets; the gh
+# shim then merges only a pull request whose checks all passed, at least one
+# succeeding. Its name is matched exactly, never as a glob. A `ship` line
+# never implies it.
 # Anything else is strict, so an unknown or unparsable repository fails closed.
 #
 # The check asks GitHub, so it runs only when this file is executed:
@@ -30,12 +35,18 @@ repo_slug() {
     | sed -E 's#^(git@[^:]+:|ssh://git@[^/]+/|https?://[^/]+/)##; s#\.git$##'
 }
 
-# ship_configured SLUG — succeed when the config opts SLUG into ship mode.
+# ship_configured SLUG [KIND] — succeed when the config has a line
+# `<KIND> <pattern>` (KIND defaults to ship) that matches SLUG: as a glob for
+# ship, exactly for ship-unprotected.
 ship_configured() {
-  local slug="$1" conf="${MY_AUTONOMY_CONF:-$HOME/.claude/my-toolkit/autonomy.conf}" kind pat
+  local slug="$1" want="${2:-ship}" conf="${MY_AUTONOMY_CONF:-$HOME/.claude/my-toolkit/autonomy.conf}" kind pat
   [ -n "$slug" ] && [ -f "$conf" ] || return 1
   while read -r kind pat _; do
-    [ "$kind" = "ship" ] && [ -n "$pat" ] || continue
+    [ "$kind" = "$want" ] && [ -n "$pat" ] || continue
+    if [ "$want" = ship-unprotected ]; then
+      [ "$slug" = "$pat" ] && return 0
+      continue
+    fi
     # shellcheck disable=SC2254
     case "$slug" in $pat) return 0 ;; esac
   done < "$conf"
@@ -60,9 +71,13 @@ ship_ready_recorded() {
 }
 
 # autonomy_mode SLUG — `ship` when the config opts SLUG in and its protection
-# was checked, else `strict`.
+# was checked, or opts it in with ship-unprotected; else `strict`.
 autonomy_mode() {
-  if ship_configured "$1" && ship_ready_recorded "$1"; then echo ship; else echo strict; fi
+  if { ship_configured "$1" && ship_ready_recorded "$1"; } || ship_configured "$1" ship-unprotected; then
+    echo ship
+  else
+    echo strict
+  fi
 }
 
 # ship_gh ENDPOINT JQ — print GitHub's answer. On failure print gh's message
@@ -127,5 +142,8 @@ ship_ready_check() {
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   slug="$(repo_slug "${1:-.}")"
   ship_configured "$slug" && ship_ready_check "$slug"
+  if ship_configured "$slug" ship-unprotected && ! { ship_configured "$slug" && ship_ready_recorded "$slug"; }; then
+    echo "autonomy: $slug is ship-unprotected: no ruleset is checked; the gh shim merges only a PR whose checks passed" >&2
+  fi
   printf '%s %s\n' "$(autonomy_mode "$slug")" "${slug:-unknown}"
 fi

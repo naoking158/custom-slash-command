@@ -329,8 +329,19 @@ func shellLines(data string) []string {
 	return lines[:len(lines)-1]
 }
 
-// shipConfigured reports whether the config opts slug into ship mode.
-func (g *guard) shipConfigured(slug string) bool {
+// shipConfigured reports whether the config opts slug into ship mode with a
+// line `ship <glob>`.
+func (g *guard) shipConfigured(slug string) bool { return g.configured("ship", slug) }
+
+// shipUnprotected reports whether the config opts slug into ship mode
+// without a ruleset check, with a line `ship-unprotected <owner/name>`. The
+// name is matched exactly, not as a glob: with nothing on the server side, a
+// wildcard would open every repository it matches.
+func (g *guard) shipUnprotected(slug string) bool { return g.configured("ship-unprotected", slug) }
+
+// configured reports whether the config has a line `<kind> <pattern>` that
+// matches slug: as a glob for ship, exactly for ship-unprotected.
+func (g *guard) configured(kind, slug string) bool {
 	if slug == "" {
 		return false
 	}
@@ -340,7 +351,10 @@ func (g *guard) shipConfigured(slug string) bool {
 	}
 	for _, l := range shellLines(string(data)) {
 		f := fieldsIFS(l)
-		if len(f) >= 2 && f[0] == "ship" && globMatch(f[1], slug) {
+		if len(f) < 2 || f[0] != kind {
+			continue
+		}
+		if kind == "ship-unprotected" && f[1] == slug || kind != "ship-unprotected" && globMatch(f[1], slug) {
 			return true
 		}
 	}
@@ -383,9 +397,16 @@ func (g *guard) shipReadyRecorded(slug string) bool {
 	return age >= 0 && age <= 604800
 }
 
+// autonomyMode returns `ship` when the config opts slug in and its
+// protection was checked, `ship-unprotected` when the config opts it in
+// without the check (the gh shim then merges only a PR whose checks passed),
+// and `strict` otherwise.
 func (g *guard) autonomyMode(slug string) string {
-	if g.shipConfigured(slug) && g.shipReadyRecorded(slug) {
+	switch {
+	case g.shipConfigured(slug) && g.shipReadyRecorded(slug):
 		return "ship"
+	case g.shipUnprotected(slug):
+		return "ship-unprotected"
 	}
 	return "strict"
 }
