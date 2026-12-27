@@ -9,9 +9,9 @@
 #   - When GitHub gives no answer, an earlier record stands; a stale or future
 #     one does not count.
 #   - The gh shim denies a merge in a configured repository that has no record.
-#   - A ship-unprotected line is ship without asking GitHub about rulesets; the
-#     gh shim then merges only a PR whose checks all passed. A ship line does
-#     not imply it.
+#   - A ship-unprotected line naming the repository exactly is ship without
+#     asking GitHub about rulesets; the gh shim then merges only a PR whose
+#     checks passed. A glob does not count, and a ship line does not imply it.
 
 bats_require_minimum_version 1.5.0
 
@@ -144,6 +144,10 @@ record() {
   [[ "$stderr" == *"ship-unprotected"* ]]
   [ ! -e "$GH_LOG" ]
   [ ! -e "$RECORD" ]
+
+  echo 'ship-unprotected me/*' >"$MY_AUTONOMY_CONF"
+  run --separate-stderr bash "$AUTONOMY" "$REPO"
+  [ "$output" = "strict me/app" ]
 }
 
 @test "a ship line does not make a repository without rulesets ship-unprotected" {
@@ -161,6 +165,6 @@ record() {
 
   run --separate-stderr bash -c 'cd "$1" && PATH="$2:$PATH" gh pr merge 3 --squash' _ "$REPO" "$SHIMS"
   [ "$status" -eq 0 ]
-  grep -qx 'pr view --json headRefOid,statusCheckRollup 3 -R me/app' "$GH_LOG"
+  grep -qx 'pr view --json statusCheckRollup 3' "$GH_LOG"
   grep -qx 'pr merge 3 --squash' "$GH_LOG"
 }

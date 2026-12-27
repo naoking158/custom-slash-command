@@ -334,11 +334,13 @@ func shellLines(data string) []string {
 func (g *guard) shipConfigured(slug string) bool { return g.configured("ship", slug) }
 
 // shipUnprotected reports whether the config opts slug into ship mode
-// without a ruleset check, with a line `ship-unprotected <glob>`.
+// without a ruleset check, with a line `ship-unprotected <owner/name>`. The
+// name is matched exactly, not as a glob: with nothing on the server side, a
+// wildcard would open every repository it matches.
 func (g *guard) shipUnprotected(slug string) bool { return g.configured("ship-unprotected", slug) }
 
-// configured reports whether the config has a line `<kind> <glob>` whose
-// glob matches slug.
+// configured reports whether the config has a line `<kind> <pattern>` that
+// matches slug: as a glob for ship, exactly for ship-unprotected.
 func (g *guard) configured(kind, slug string) bool {
 	if slug == "" {
 		return false
@@ -349,7 +351,10 @@ func (g *guard) configured(kind, slug string) bool {
 	}
 	for _, l := range shellLines(string(data)) {
 		f := fieldsIFS(l)
-		if len(f) >= 2 && f[0] == kind && globMatch(f[1], slug) {
+		if len(f) < 2 || f[0] != kind {
+			continue
+		}
+		if kind == "ship-unprotected" && f[1] == slug || kind != "ship-unprotected" && globMatch(f[1], slug) {
 			return true
 		}
 	}

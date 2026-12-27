@@ -307,7 +307,7 @@ func (f *fx) unprotectedRepo() {
 // checks makes the stub gh answer gh pr view with a PR whose head has the
 // given statusCheckRollup.
 func (f *fx) checks(rollup string) {
-	f.write("checks.json", `{"headRefOid":"abc","statusCheckRollup":`+rollup+`}`)
+	f.write("checks.json", `{"statusCheckRollup":`+rollup+`}`)
 }
 
 const (
@@ -1388,11 +1388,13 @@ var guardTests = []struct {
 		f.guard(`gh pr merge 3 --squash`).deny()
 		f.guard(`gh pr create --title t --body b`).deny()
 	}},
-	{"ship-unprotected: a line for another repository leaves this one strict", func(f *fx) {
+	{"ship-unprotected: a line for another repository, or a glob, leaves this one strict", func(f *fx) {
 		f.git("-C", f.repo, "remote", "set-url", "origin", "git@github.com:work/app.git")
-		f.write("autonomy.conf", "ship-unprotected work/other\n")
 		f.checks("[" + checkPassed + "]")
-		f.guard(`gh pr merge 3 --squash`).deny()
+		for _, line := range []string{"ship-unprotected work/other", "ship-unprotected work/*", "ship-unprotected *"} {
+			f.write("autonomy.conf", line+"\n")
+			f.guard(`gh pr merge 3 --squash`).deny()
+		}
 	}},
 	{"ship-unprotected: non-draft PR, ready and a merge whose checks passed are allowed", func(f *fx) {
 		f.unprotectedRepo()
@@ -1402,8 +1404,9 @@ var guardTests = []struct {
 		f.guard(`gh pr merge 3 --squash --delete-branch`).allow()
 		f.guard(`gh pr merge https://github.com/work/app/pull/3 --squash`).allow()
 		f.guard(`gh pr merge --squash`).allow()
+		f.guard(`gh pr merge 4 -R work/app --squash`).allow()
 		log, _ := os.ReadFile(filepath.Join(f.tmp, "gh.log"))
-		for _, want := range []string{"pr view --json headRefOid,statusCheckRollup 3 -R work/app\n", "pr merge 3 --squash --delete-branch\n", "pr view --json headRefOid,statusCheckRollup\n"} {
+		for _, want := range []string{"pr view --json statusCheckRollup 3\n", "pr merge 3 --squash --delete-branch\n", "pr view --json statusCheckRollup\n", "pr view --json statusCheckRollup 4 -R work/app\n"} {
 			if !strings.Contains(string(log), want) {
 				f.t.Fatalf("gh.log lacks %q:\n%s", want, log)
 			}
@@ -1416,6 +1419,7 @@ var guardTests = []struct {
 			"[" + checkRunning + "]",
 			"[" + checkPassed + "," + statusWaits + "]",
 			"[]",
+			"[" + checkSkipped + "]",
 			`[{"__typename":"Other","name":"x"}]`,
 		} {
 			f.checks(rollup)
@@ -1427,7 +1431,7 @@ var guardTests = []struct {
 		if !strings.Contains(f.out, "lint") {
 			f.t.Fatalf("the reason does not name the failed check: %q", f.out)
 		}
-		f.guard(`gh pr merge 3 --disable-auto`).allow()
+		f.guard(`gh pr merge 3 --disable-auto=false --squash`).deny()
 	}},
 	{"ship-unprotected: a merge is denied when the checks cannot be read", func(f *fx) {
 		f.unprotectedRepo()

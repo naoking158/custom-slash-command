@@ -71,7 +71,7 @@
 # config ($MY_AUTONOMY_CONF, default ~/.claude/my-toolkit/autonomy.conf) has a
 # line `ship <owner/name glob>` matching it and scripts/lib/autonomy.sh has
 # recorded that GitHub protects its default branch, or a line
-# `ship-unprotected <owner/name glob>` matches it (for a repository whose plan
+# `ship-unprotected <owner/name>` names it exactly (for a repository whose plan
 # has no rulesets: no check is recorded, and the merge rule below stands in
 # for required checks). The repositories a gh call
 # acts on are the one -R / --repo names, else GH_REPO, else the origin of the
@@ -81,10 +81,10 @@
 #           API) is denied; PRs stay drafts for a human to land.
 #   ship:   non-draft PRs, `gh pr ready` and `gh pr merge` are allowed. Pushes
 #           to the default branch, force pushes and the leak checks still apply.
-#           With ship-unprotected, `gh pr merge` (but not --disable-auto)
-#           runs only when the real gh shows every check on the PR's head
-#           passed (SUCCESS, NEUTRAL, SKIPPED), at least one; anything it
-#           cannot read is denied, and so is a merge through the API.
+#           With ship-unprotected, `gh pr merge` runs only when the real gh
+#           shows every check on the PR's head passed (SUCCESS, NEUTRAL,
+#           SKIPPED) and at least one succeeded; anything it cannot read is
+#           denied, and so is a merge through the API.
 #   Both modes allow --force-with-lease to a branch whose PR is a draft.
 #
 # Emits a PreToolUse permissionDecision JSON on stdout when it objects;

@@ -7,9 +7,10 @@
 #     `ship <owner/name glob>`;
 #   - the last check found that GitHub rulesets on its default branch require
 #     a pull request and status checks.
-# A line `ship-unprotected <owner/name glob>` instead puts a repository in ship
+# A line `ship-unprotected <owner/name>` instead puts a repository in ship
 # mode without the ruleset check, for one whose plan has no rulesets; the gh
-# shim then merges only a pull request whose checks all passed. A `ship` line
+# shim then merges only a pull request whose checks all passed, at least one
+# succeeding. Its name is matched exactly, never as a glob. A `ship` line
 # never implies it.
 # Anything else is strict, so an unknown or unparsable repository fails closed.
 #
@@ -35,12 +36,17 @@ repo_slug() {
 }
 
 # ship_configured SLUG [KIND] — succeed when the config has a line
-# `<KIND> <glob>` (KIND defaults to ship) whose glob matches SLUG.
+# `<KIND> <pattern>` (KIND defaults to ship) that matches SLUG: as a glob for
+# ship, exactly for ship-unprotected.
 ship_configured() {
   local slug="$1" want="${2:-ship}" conf="${MY_AUTONOMY_CONF:-$HOME/.claude/my-toolkit/autonomy.conf}" kind pat
   [ -n "$slug" ] && [ -f "$conf" ] || return 1
   while read -r kind pat _; do
     [ "$kind" = "$want" ] && [ -n "$pat" ] || continue
+    if [ "$want" = ship-unprotected ]; then
+      [ "$slug" = "$pat" ] && return 0
+      continue
+    fi
     # shellcheck disable=SC2254
     case "$slug" in $pat) return 0 ;; esac
   done < "$conf"
@@ -137,7 +143,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   slug="$(repo_slug "${1:-.}")"
   ship_configured "$slug" && ship_ready_check "$slug"
   if ship_configured "$slug" ship-unprotected && ! { ship_configured "$slug" && ship_ready_recorded "$slug"; }; then
-    echo "autonomy: $slug is ship-unprotected: no ruleset is checked; the gh shim merges only a PR whose checks all passed" >&2
+    echo "autonomy: $slug is ship-unprotected: no ruleset is checked; the gh shim merges only a PR whose checks passed" >&2
   fi
   printf '%s %s\n' "$(autonomy_mode "$slug")" "${slug:-unknown}"
 fi

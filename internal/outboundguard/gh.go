@@ -317,15 +317,13 @@ func (g *guard) ghPR(c *Call, name string, args []string, opts []option, text st
 		return
 	}
 	var repos []string
-	disableAuto := false
 	for _, o := range opts {
 		if o.is("R", "repo") && o.hasValue {
 			repos = append(repos, o.value)
 		}
-		disableAuto = disableAuto || o.is("disable-auto")
 	}
 	unprotected := g.judgeRepos(c, reason, repos, namedRepos(args))
-	if name != "pr merge" || disableAuto {
+	if name != "pr merge" {
 		return
 	}
 	selector := ""
@@ -333,6 +331,9 @@ func (g *guard) ghPR(c *Call, name string, args []string, opts []option, text st
 		selector = args[2+pos[0]]
 	}
 	for _, repo := range unprotected {
+		if len(repos) == 0 {
+			repo = ""
+		}
 		checksPassed(c, repo, selector)
 	}
 }
@@ -373,18 +374,23 @@ func (g *guard) judgeRepos(c *Call, reason string, repos, also []string) (unprot
 // checksPassed denies a merge in a ship-unprotected repository, where no
 // ruleset makes GitHub wait for CI, unless the checks on the head commit of
 // the pull request the merge names (selector; "" is the branch of the
-// directory gh runs in) all passed, at least one of them. The real gh is
-// asked for them; whatever cannot be read is denied. A push between this
+// directory gh runs in) all passed and at least one succeeded. The real gh is
+// asked in the merge's directory and environment, with -R only when the merge
+// was given one (repo; "" otherwise), so that it finds the pull request as
+// the merge does. Whatever cannot be read is denied. A push between this
 // check and the merge is not seen; giving the merge --match-head-commit makes
 // GitHub refuse a head that moved.
 func checksPassed(c *Call, repo, selector string) {
-	why := repo + " は ship-unprotected（ruleset で CI を必須にしていない）なので、CI が通った PR だけマージする。"
+	why := "ship-unprotected（ruleset で CI を必須にしていない）の repository では、CI が通った PR だけマージする。"
 	if GhPath == "" {
 		decide("deny", why+"gh が shim の後の PATH になく、checks を確かめられない")
 	}
-	args := []string{"pr", "view", "--json", "headRefOid,statusCheckRollup"}
+	args := []string{"pr", "view", "--json", "statusCheckRollup"}
 	if selector != "" {
-		args = append(args, selector, "-R", repo)
+		args = append(args, selector)
+	}
+	if repo != "" {
+		args = append(args, "-R", repo)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -392,7 +398,6 @@ func checksPassed(c *Call, repo, selector string) {
 	cmd.Dir = c.Dir
 	out, err := cmd.Output()
 	var pr struct {
-		HeadRefOid        string `json:"headRefOid"`
 		StatusCheckRollup []struct {
 			Typename   string `json:"__typename"`
 			Name       string `json:"name"`
@@ -405,21 +410,24 @@ func checksPassed(c *Call, repo, selector string) {
 	if err != nil || json.Unmarshal(out, &pr) != nil {
 		decide("deny", why+"gh pr view が失敗し、checks を確かめられない")
 	}
-	if len(pr.StatusCheckRollup) == 0 {
-		decide("deny", why+"PR の head に check が 1 つもない")
-	}
+	succeeded := false
 	for _, ck := range pr.StatusCheckRollup {
 		passed := false
 		label := ck.Name
 		switch ck.Typename {
 		case "CheckRun":
 			passed = ck.Status == "COMPLETED" && (ck.Conclusion == "SUCCESS" || ck.Conclusion == "NEUTRAL" || ck.Conclusion == "SKIPPED")
+			succeeded = succeeded || ck.Status == "COMPLETED" && ck.Conclusion == "SUCCESS"
 		case "StatusContext":
 			passed, label = ck.State == "SUCCESS", ck.Context
+			succeeded = succeeded || passed
 		}
 		if !passed {
 			decide("deny", why+"check "+label+" が通っていない（"+strings.TrimSpace(ck.Status+" "+ck.Conclusion+" "+ck.State)+"）。gh pr checks で待ってからマージする")
 		}
+	}
+	if !succeeded {
+		decide("deny", why+"PR の head に成功した check が 1 つもない")
 	}
 }
 
