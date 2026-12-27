@@ -212,9 +212,10 @@ ship-unprotected <owner/name>
 It is ship without the ruleset check, and the gh shim stands in for the
 required checks: `gh pr merge` runs only when every check on the PR's head
 commit passed (success, neutral or skipped) and at least one succeeded, and
-is denied when gh cannot show them; a merge through `gh api` is denied. A push
-between the check and the merge is not seen; `--match-head-commit <sha>`
-makes GitHub refuse a moved head. Pushes to the default branch and force pushes stay
+is denied when gh cannot show them; a merge through `gh api` is denied. The
+shim pins the merge to the head it checked by adding `--match-head-commit
+<sha>`, so GitHub refuses it if the head moved since; a different
+`--match-head-commit` given to the merge is denied. Pushes to the default branch and force pushes stay
 denied as in every mode. A `ship` line never implies `ship-unprotected`. The
 guard catches mistakes, not a determined agent: with nothing on the server
 side, only this guard stands between the agent and the default branch.

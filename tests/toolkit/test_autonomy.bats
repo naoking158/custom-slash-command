@@ -43,7 +43,7 @@ case "${GH_FAIL:-}" in
   *) echo "gh: connection refused" >&2; exit 1 ;;
 esac
 case "$1 $2" in
-  "pr view") echo "{\"statusCheckRollup\":[{\"__typename\":\"CheckRun\",\"name\":\"test\",\"status\":\"COMPLETED\",\"conclusion\":\"${GH_CONCLUSION:-SUCCESS}\"}]}"; exit 0 ;;
+  "pr view") echo "{\"headRefOid\":\"0123456789abcdef0123456789abcdef01234567\",\"statusCheckRollup\":[{\"__typename\":\"CheckRun\",\"name\":\"test\",\"status\":\"COMPLETED\",\"conclusion\":\"${GH_CONCLUSION:-SUCCESS}\"}]}"; exit 0 ;;
 esac
 case "$2" in
   repos/*/rules/branches/main) for rule in $GH_RULES; do echo "$rule 7"; done ;;
@@ -165,6 +165,6 @@ record() {
 
   run --separate-stderr bash -c 'cd "$1" && PATH="$2:$PATH" gh pr merge 3 --squash' _ "$REPO" "$SHIMS"
   [ "$status" -eq 0 ]
-  grep -qx 'pr view --json statusCheckRollup 3' "$GH_LOG"
-  grep -qx 'pr merge 3 --squash' "$GH_LOG"
+  grep -qx 'pr view --json headRefOid,statusCheckRollup 3' "$GH_LOG"
+  grep -qx 'pr merge 3 --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567' "$GH_LOG"
 }
