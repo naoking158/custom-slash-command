@@ -61,10 +61,18 @@
 # The script never overwrites a real file/directory at a target path and never
 # touches a symlink that points somewhere else (unless --force is given).
 #
-# On Windows, run it from Git Bash. Git Bash's `ln -s` copies instead of
-# linking by default, so the script asks it for native Windows symlinks
+# On Windows, run it from Git Bash (scripts/install.ps1 finds Git Bash and runs
+# this script from PowerShell). Git Bash's `ln -s` copies instead of linking by
+# default, so the script asks it for native Windows symlinks
 # (winsymlinks:nativestrict), which need Developer Mode or an administrator
-# shell; without them the link fails with that hint instead of a copy.
+# shell. Without them a directory gets an NTFS junction instead, which needs
+# neither and follows the repository like a symlink, and a rules file gets a
+# copy: install refreshes a copy whose content it wrote (recorded in
+# $MY_TOOLKIT_DATA/install-copies) when the repository's file changes, --check
+# reports a stale one, and an edited copy is left alone. The Antigravity shims
+# have no fallback: they find the binary through their own link.
+# MY_TOOLKIT_NO_SYMLINKS=1 skips the symlink and goes straight to these
+# fallbacks (for tests; on macOS and Linux only the rules copy exists).
 
 set -euo pipefail
 
@@ -80,6 +88,7 @@ RULES_DIR="$CLAUDE_DIR/rules"
 AGY_SETTINGS="$HOME/.gemini/antigravity-cli/settings.json"
 AGY_PERMISSIONS="$REPO_ROOT/orca/settings/agy.permissions.json"
 AGY_BIN="$HOME/.gemini/antigravity-cli/bin"
+COPIES="${MY_TOOLKIT_DATA:-$CLAUDE_DIR/my-toolkit}/install-copies"
 ORCA_DOCTOR="$REPO_ROOT/orca/bin/doctor"
 ORCA_PROFILE_LIB="$REPO_ROOT/orca/lib/profile.sh"
 
@@ -167,17 +176,63 @@ parent_dir() {
   esac
 }
 
-# make_link WANT TARGET — create the symlink TARGET -> WANT, or explain why
-# not and fail.
+# make_link WANT TARGET [copy] — create the symlink TARGET -> WANT, or explain
+# why not and fail. Where no symlink can be made (Windows without Developer
+# Mode, or MY_TOOLKIT_NO_SYMLINKS=1), a directory gets a junction on Windows
+# and, given `copy`, a file gets a copy recorded in $COPIES.
 make_link() {
-  ln -s "$1" "$2" && return 0
+  local want="$1" target="$2" allow_copy="${3:-}"
+  if [ "${MY_TOOLKIT_NO_SYMLINKS:-}" != 1 ]; then
+    if [ "$ON_WINDOWS" -eq 1 ]; then
+      ln -s "$want" "$target" 2>/dev/null && return 0
+    else
+      ln -s "$want" "$target" && return 0
+    fi
+  fi
+  if [ "$ON_WINDOWS" -eq 1 ] && [ -d "$want" ] &&
+    MSYS2_ARG_CONV_EXCL='*' cmd /c mklink /J "$(cygpath -w "$target")" "$(cygpath -w "$want")" >/dev/null; then
+    printf '  NOTE   no symlink allowed: made a junction at %s\n' "$target"
+    return 0
+  fi
+  if [ "$allow_copy" = copy ] && [ -f "$want" ] && cp "$want" "$target" && record_copy "$target"; then
+    printf '  NOTE   no symlink allowed: copied %s (run install again after git pull)\n' "$target"
+    return 0
+  fi
   if [ "$ON_WINDOWS" -eq 1 ]; then
-    printf '  ERROR  cannot create a symlink at %s: turn on Developer Mode in the Windows settings\n' "$2" >&2
+    printf '  ERROR  cannot create a symlink at %s: turn on Developer Mode in the Windows settings\n' "$target" >&2
     printf '         (or run Git Bash as administrator), then re-run.\n' >&2
   else
-    printf '  ERROR  cannot create a symlink at %s\n' "$2" >&2
+    printf '  ERROR  cannot create a symlink at %s\n' "$target" >&2
   fi
   return 1
+}
+
+# copy_sum FILE — a checksum of FILE's content.
+copy_sum() {
+  local sum
+  sum="$(cksum <"$1")" || return 1
+  printf '%s' "${sum%% *}"
+}
+
+# copy_recorded TARGET — print the checksum recorded for the copy at TARGET,
+# or fail when install made no copy there.
+copy_recorded() {
+  [ -f "$COPIES" ] || return 1
+  awk -F '\t' -v t="$1" '$2 == t { s = $1; found = 1 } END { if (!found) exit 1; print s }' "$COPIES"
+}
+
+# forget_copy TARGET — drop TARGET from $COPIES.
+forget_copy() {
+  [ -f "$COPIES" ] || return 0
+  awk -F '\t' -v t="$1" '$2 != t' "$COPIES" >"$COPIES.tmp" && mv "$COPIES.tmp" "$COPIES"
+}
+
+# record_copy TARGET — record the content install just copied to TARGET.
+record_copy() {
+  local sum
+  sum="$(copy_sum "$1")" || return 1
+  mkdir -p "$(parent_dir "$COPIES")" && forget_copy "$1" &&
+    printf '%s\t%s\n' "$sum" "$1" >>"$COPIES"
 }
 
 # Resolve a possibly-relative symlink target to an absolute path.
@@ -288,13 +343,24 @@ check_plugin_link() {
   esac
 }
 
-# Echo one of: absent | ok | wrong-symlink:<actual> | real-path (for files)
+# Echo one of: absent | ok | wrong-symlink:<actual> | copy-ok | copy-stale |
+# copy-edited | real-path (for files). The copy states are for a file install
+# copied (see make_link): the same as WANT, still what install wrote but WANT
+# has changed since, or changed by someone else.
 inspect_file_link() {
-  local target="$1" want="$2"
+  local target="$1" want="$2" recorded
   if [ -L "$target" ]; then
     local actual
     actual="$(abs_target "$target")"
     if [ "$actual" = "$want" ]; then printf 'ok'; else printf 'wrong-symlink:%s' "$actual"; fi
+  elif [ -f "$target" ] && recorded="$(copy_recorded "$target")"; then
+    if cmp -s "$target" "$want"; then
+      printf 'copy-ok'
+    elif [ "$(copy_sum "$target")" = "$recorded" ]; then
+      printf 'copy-stale'
+    else
+      printf 'copy-edited'
+    fi
   elif [ -e "$target" ]; then
     printf 'real-path'
   else
@@ -302,32 +368,48 @@ inspect_file_link() {
   fi
 }
 
-# Usage: rule_link <install|uninstall|check> <target> <want>
+# Usage: rule_link <install|uninstall|check> <target> <want> [copy] — with
+# `copy`, a copy stands in for the symlink where none can be made.
 rule_link() {
-  local mode="$1" target="$2" want="$3" state
+  local mode="$1" target="$2" want="$3" allow_copy="${4:-}" state
   state="$(inspect_file_link "$target" "$want")"
   case "$mode:$state" in
     install:ok)        printf '  OK     already linked: %s\n' "$target" ;;
+    install:copy-ok)   printf '  OK     already copied: %s\n' "$target" ;;
+    install:copy-stale)
+      cp "$want" "$target" && record_copy "$target" || return 1
+      printf '  OK     refreshed copy: %s\n' "$target" ;;
     install:absent)
       mkdir -p "$(parent_dir "$target")"
-      make_link "$want" "$target" || return 1
+      make_link "$want" "$target" "$allow_copy" || return 1
       printf '  OK     created:        %s -> %s\n' "$target" "$want" ;;
     install:wrong-symlink:*)
       if [ "$FORCE" -eq 1 ]; then
-        rm "$target"; make_link "$want" "$target" || return 1
+        rm "$target"; make_link "$want" "$target" "$allow_copy" || return 1
         printf '  OK     replaced:       %s -> %s\n' "$target" "$want"
       else
         printf '  ERROR  points elsewhere: %s -> %s\n' "$target" "${state#wrong-symlink:}" >&2
         printf '         re-run with --force to replace.\n' >&2
         return 1
       fi ;;
+    install:copy-edited)
+      printf '  ERROR  the copy at %s was edited — refusing to overwrite.\n' "$target" >&2
+      printf '         move or remove it manually, then re-run.\n' >&2
+      return 1 ;;
     install:real-path)
       printf '  ERROR  real file at %s — refusing to touch.\n' "$target" >&2
       printf '         move or remove it manually, then re-run.\n' >&2
       return 1 ;;
     uninstall:ok)      rm "$target"; printf '  OK     removed:        %s\n' "$target" ;;
+    uninstall:copy-ok | uninstall:copy-stale)
+      rm "$target" && forget_copy "$target" || return 1
+      printf '  OK     removed copy:   %s\n' "$target" ;;
+    uninstall:copy-edited) printf '  SKIP   edited copy:    %s\n' "$target" ;;
     uninstall:*)       printf '  SKIP   not ours:       %s\n' "$target" ;;
     check:ok)          printf '  OK        %s -> %s\n' "$target" "$want" ;;
+    check:copy-ok)     printf '  OK        %s (copy of %s)\n' "$target" "$want" ;;
+    check:copy-stale)  printf '  STALE     %s (older copy of %s)\n' "$target" "$want"; return 1 ;;
+    check:copy-edited) printf '  CONFLICT  %s (edited copy of %s)\n' "$target" "$want"; return 1 ;;
     check:absent)      printf '  MISSING   %s\n' "$target"; return 1 ;;
     check:wrong-symlink:*) printf '  WRONG     %s -> %s\n' "$target" "${state#wrong-symlink:}"; return 1 ;;
     check:real-path)   printf '  CONFLICT  %s (real file)\n' "$target"; return 1 ;;
@@ -339,7 +421,7 @@ for_each_rule() {
   for src in "$REPO_ROOT"/rules/*.md; do
     [ -e "$src" ] || continue
     case "${src##*/}" in AGENTS.md|antigravity.md) continue ;; esac
-    rule_link "$mode" "$RULES_DIR/${src##*/}" "$src" || rc=1
+    rule_link "$mode" "$RULES_DIR/${src##*/}" "$src" copy || rc=1
   done
   return "$rc"
 }
@@ -461,9 +543,10 @@ agy_shims() {
     rule_link "$mode" "$AGY_BIN/$name" "$REPO_ROOT/scripts/hooks/shims/$name" || rc=1
   done
   if [ "$mode" = install ]; then
-    case "$(uname -s)" in Darwin) os=darwin ;; Linux) os=linux ;; *) os=unknown ;; esac
+    case "$(uname -s)" in Darwin) os=darwin ;; Linux) os=linux ;; MINGW* | MSYS* | CYGWIN*) os=windows ;; *) os=unknown ;; esac
     case "$(uname -m)" in arm64 | aarch64) arch=arm64 ;; x86_64 | amd64) arch=amd64 ;; *) arch=unknown ;; esac
     bin="$REPO_ROOT/bin/my-toolkit-$os-$arch"
+    [ "$os" != windows ] || bin="$bin.exe"
     if [ -x "$bin" ] && dir="$("$bin" git-hooks "$REPO_ROOT/scripts/lib")"; then
       printf '  OK     git hooks:      %s\n' "$dir"
     else

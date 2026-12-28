@@ -32,8 +32,29 @@ jobs:
       run:
         shell: bash
     steps:
+      # Git for Windows installs with core.autocrlf=true; check out the way a
+      # user's machine does, so .gitattributes has to keep the scripts LF.
+      - run: git config --system core.autocrlf true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: tests/windows/smoke.sh
+      # As without Developer Mode: a junction for the plugin, copies of the rules.
+      - run: tests/windows/smoke.sh
+        env:
+          MY_TOOLKIT_NO_SYMLINKS: "1"
+      - name: install.ps1 from Windows PowerShell and PowerShell 7
+        shell: powershell
+        run: |
+          $env:HOME = Join-Path $env:RUNNER_TEMP 'ps home'
+          New-Item -ItemType Directory -Path $env:HOME | Out-Null
+          $ps1 = '.\scripts\install.ps1'
+          powershell -NoProfile -ExecutionPolicy Bypass -File $ps1
+          if ($LASTEXITCODE -ne 0) { throw 'install.ps1 failed' }
+          if (-not (Test-Path (Join-Path $env:HOME '.claude\skills\my\scripts\install.sh'))) { throw 'the plugin does not lead to the repository' }
+          pwsh -NoProfile -File $ps1 --check
+          if ($LASTEXITCODE -ne 0) { throw 'install.ps1 --check failed' }
+          powershell -NoProfile -ExecutionPolicy Bypass -File $ps1 --uninstall
+          if ($LASTEXITCODE -ne 0) { throw 'install.ps1 --uninstall failed' }
+          if (Test-Path (Join-Path $env:HOME '.claude\skills\my')) { throw 'the plugin link is still there' }
 
   lint:
     runs-on: ubuntu-latest

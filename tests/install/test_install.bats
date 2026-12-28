@@ -436,3 +436,84 @@ agy_settings() { printf '%s' "$HOME/.gemini/antigravity-cli/settings.json"; }
   [ "$status" -eq 0 ]
   [ ! -e "$(agy_settings)" ]
 }
+
+# ============================================================================
+# rules copied where no symlink can be made (Windows without Developer Mode)
+# ============================================================================
+
+# copy_repo — copy the repository (bin/ linked, not copied) to $TMP/repo, so
+# a test can change a rules file the way a git pull would, and point INSTALL
+# at the copy.
+copy_repo() {
+  mkdir "$TMP/repo"
+  tar -C "$REPO_ROOT" --exclude=./.git --exclude=./bin -cf - . | tar -C "$TMP/repo" -xf -
+  ln -s "$REPO_ROOT/bin" "$TMP/repo/bin"
+  INSTALL="$TMP/repo/scripts/install.sh"
+  RULE="$HOME/.claude/rules/principles.md"
+}
+
+@test "copy: without symlinks a rules file is copied and --check passes" {
+  copy_repo
+  bash "$INSTALL" >/dev/null
+  rm "$RULE"
+  run env MY_TOOLKIT_NO_SYMLINKS=1 bash "$INSTALL"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"copied $RULE"* ]]
+  [ ! -L "$RULE" ] && cmp -s "$RULE" "$TMP/repo/rules/principles.md"
+  run bash "$INSTALL" --check
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"(copy of"* ]]
+}
+
+@test "copy: a copy older than the repository fails --check and install refreshes it" {
+  copy_repo
+  bash "$INSTALL" >/dev/null
+  rm "$RULE"
+  MY_TOOLKIT_NO_SYMLINKS=1 bash "$INSTALL" >/dev/null
+  echo "- a new principle" >>"$TMP/repo/rules/principles.md"
+  run bash "$INSTALL" --check
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"STALE"*"$RULE"* ]]
+  run bash "$INSTALL"
+  [ "$status" -eq 0 ]
+  cmp -s "$RULE" "$TMP/repo/rules/principles.md"
+  bash "$INSTALL" --check >/dev/null
+}
+
+@test "copy: an edited copy is neither refreshed nor removed" {
+  copy_repo
+  bash "$INSTALL" >/dev/null
+  rm "$RULE"
+  MY_TOOLKIT_NO_SYMLINKS=1 bash "$INSTALL" >/dev/null
+  echo "- my own note" >>"$RULE"
+  edited="$(cat "$RULE")"
+  run bash "$INSTALL"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"was edited"* ]]
+  run bash "$INSTALL" --uninstall
+  [[ "$output" == *"SKIP   edited copy"* ]]
+  [ "$(cat "$RULE")" = "$edited" ]
+}
+
+@test "copy: uninstall removes the copy, and install then links again" {
+  copy_repo
+  bash "$INSTALL" >/dev/null
+  rm "$RULE"
+  MY_TOOLKIT_NO_SYMLINKS=1 bash "$INSTALL" >/dev/null
+  run bash "$INSTALL" --uninstall
+  [ "$status" -eq 0 ]
+  [ ! -e "$RULE" ]
+  bash "$INSTALL" >/dev/null
+  [ -L "$RULE" ]
+}
+
+@test "copy: a real rules file install did not copy is still refused" {
+  copy_repo
+  bash "$INSTALL" >/dev/null
+  rm "$RULE"
+  echo mine >"$RULE"
+  run env MY_TOOLKIT_NO_SYMLINKS=1 bash "$INSTALL"
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"real file at $RULE"* ]]
+  [ "$(cat "$RULE")" = mine ]
+}

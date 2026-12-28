@@ -6,6 +6,11 @@
 # and Linux, where the Windows-only checks are skipped.
 #
 #   tests/windows/smoke.sh
+#   MY_TOOLKIT_NO_SYMLINKS=1 tests/windows/smoke.sh
+#
+# The second form installs as on a Windows machine without Developer Mode: the
+# plugin becomes a junction and the rules files copies (on macOS and Linux it
+# exits 0 without running, as there is no junction there).
 #
 # Exit status: 0 when every check passed, 1 otherwise.
 # Dependencies: bash, git, jq; cygpath and cmd on Windows.
@@ -13,6 +18,12 @@ set -u
 
 repo="$(cd "$(dirname "$0")/../.." && pwd -P)"
 case "${OSTYPE:-}" in msys* | cygwin*) windows=1 ;; *) windows=0 ;; esac
+no_symlinks=0
+[ "${MY_TOOLKIT_NO_SYMLINKS:-}" != 1 ] || no_symlinks=1
+if [ "$no_symlinks" -eq 1 ] && [ "$windows" -eq 0 ]; then
+  echo "skip: MY_TOOLKIT_NO_SYMLINKS=1 needs Windows"
+  exit 0
+fi
 failed=0
 
 # check DESCRIPTION COMMAND... — run COMMAND and report it.
@@ -54,11 +65,18 @@ export MY_ORCA_PROFILE=work
 
 echo "== install"
 check "install.sh succeeds" "$repo/scripts/install.sh"
-check "the plugin is a symlink to the repository" test -L "$HOME/.claude/skills/my"
-check "a rules file is a symlink" test -L "$HOME/.claude/rules/principles.md"
-if [ "$windows" -eq 1 ]; then
-  check "the plugin is a native Windows symlink" \
-    bash -c 'cmd //c dir /AL "$(cygpath -w "$1")" | grep -q "<SYMLINKD> *my "' _ "$HOME/.claude/skills"
+if [ "$no_symlinks" -eq 1 ]; then
+  check "the plugin leads to the repository" test "$(cd "$HOME/.claude/skills/my" && pwd -P)" = "$repo"
+  check "the plugin is a junction" \
+    bash -c 'cmd //c dir /AL "$(cygpath -w "$1")" | grep -q "<JUNCTION> *my "' _ "$HOME/.claude/skills"
+  check "a rules file is a copy" bash -c '[ ! -L "$1" ] && cmp -s "$1" "$2"' _ "$HOME/.claude/rules/principles.md" "$repo/rules/principles.md"
+else
+  check "the plugin is a symlink to the repository" test -L "$HOME/.claude/skills/my"
+  check "a rules file is a symlink" test -L "$HOME/.claude/rules/principles.md"
+  if [ "$windows" -eq 1 ]; then
+    check "the plugin is a native Windows symlink" \
+      bash -c 'cmd //c dir /AL "$(cygpath -w "$1")" | grep -q "<SYMLINKD> *my "' _ "$HOME/.claude/skills"
+  fi
 fi
 check "install.sh --check passes" "$repo/scripts/install.sh" --check
 check "a second install.sh succeeds" "$repo/scripts/install.sh"
@@ -142,5 +160,7 @@ cd "$repo" || exit 1
 echo "== uninstall"
 check "install.sh --uninstall succeeds" "$repo/scripts/install.sh" --uninstall
 check "the plugin link is gone" test ! -e "$HOME/.claude/skills/my"
+check "the rules file is gone" test ! -e "$HOME/.claude/rules/principles.md"
+check "the repository is still there" test -f "$repo/scripts/install.sh"
 
 exit "$failed"
