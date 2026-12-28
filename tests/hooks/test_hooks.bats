@@ -117,6 +117,24 @@ payload() {
   [ ! -e "$MY_TOOLKIT_DATA/corrections.jsonl" ]
 }
 
+@test "prompt-capture: a brief that opens with a heading is NOT captured" {
+  run bash "$PROMPT_CAPTURE" < <(printf '%s' "$(payload '"# 設計書のレビュー\n\nあなたはレビュアーである。\n軽微な文言ではなく致命だけを書く。"')")
+  [ "$status" -eq 0 ]
+  [ ! -e "$MY_TOOLKIT_DATA/corrections.jsonl" ]
+}
+
+@test "prompt-capture: a brief that assigns a role is NOT captured" {
+  run bash "$PROMPT_CAPTURE" < <(printf '%s' "$(payload '"あなたは独立したレビュー担当です。\n対象は仕様書です。\n修正ではなく指摘だけを返してください。"')")
+  [ "$status" -eq 0 ]
+  [ ! -e "$MY_TOOLKIT_DATA/corrections.jsonl" ]
+}
+
+@test "prompt-capture: a short correction that starts with a role word IS captured" {
+  run bash "$PROMPT_CAPTURE" < <(printf '%s' "$(payload '"あなたはさっきも同じことをした。\nmock ではなく実 DB で試して"')")
+  [ "$status" -eq 0 ]
+  [ -f "$MY_TOOLKIT_DATA/corrections.jsonl" ]
+}
+
 @test "prompt-capture: a correction that merely contains a tag IS captured" {
   run bash "$PROMPT_CAPTURE" < <(printf '%s' "$(payload '"違う、<div> ではなく <span> を使って"')")
   [ "$status" -eq 0 ]
