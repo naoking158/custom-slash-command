@@ -1,0 +1,5 @@
+# Check out text files with LF on every platform. Git for Windows installs
+# with core.autocrlf=true, which would give the bash scripts CRLF line endings
+# that bash cannot run.
+* text=auto eol=lf
+bin/* binary

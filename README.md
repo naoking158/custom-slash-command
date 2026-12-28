@@ -302,21 +302,50 @@ symlink).
 
 ### Windows
 
-Run `./scripts/install.sh` from Git Bash. Claude Code on Windows runs the
-plugin's hooks in Git Bash and falls back to PowerShell without it, which
-cannot run these bash hooks, so these are required:
+Claude Code on Windows runs the plugin's hooks in Git Bash and falls back to
+PowerShell without it, which cannot run these bash hooks, so these are
+required:
 
 - [Git for Windows](https://gitforwindows.org/) (Git Bash), and `jq` on its
-  PATH (`winget install jqlang.jq`).
-- Developer Mode turned on in the Windows settings, or Git Bash run as
-  administrator. The installer makes native Windows symlinks, which need one
-  of them; without either it stops with that hint. Git Bash's plain
-  `ln -s` would copy the repository instead, and the copy would not follow
-  `git pull`.
+  PATH (`winget install Git.Git` and `winget install jqlang.jq`, then open a
+  new terminal).
+
+Install from PowerShell (or run `./scripts/install.sh` from Git Bash; the
+arguments are the same):
+
+```powershell
+git clone https://github.com/naoking158/custom-slash-command.git
+cd custom-slash-command
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\install.ps1
+```
+
+`install.ps1` finds Git Bash (`CLAUDE_CODE_GIT_BASH_PATH`, the Git for Windows
+of the `git` on PATH, then the usual install folders), warns when `jq` is
+missing, and runs `install.sh` with it. `-ExecutionPolicy Bypass` is needed
+because Windows does not run scripts by default.
+
+- **Line endings.** `.gitattributes` keeps every text file LF, so a clone
+  works with Git for Windows' default `core.autocrlf=true`. A checkout made
+  before `.gitattributes` came in may have CRLF scripts that bash cannot run
+  (`$'\r': command not found`); `install.ps1` stops on that. Clone again.
+- **Symlinks.** With Developer Mode turned on in the Windows settings (or Git
+  Bash run as administrator), the installer makes native Windows symlinks, as
+  on macOS. Without either, it falls back and says so (`NOTE`): the plugin
+  directories become NTFS junctions, which need no permission and follow the
+  repository like a symlink; the rules files become copies, recorded in
+  `~/.claude/my-toolkit/install-copies`. Run the installer again after
+  `git pull` to refresh the copies; `--check` reports an outdated one as
+  `STALE`, and a copy you edited is never overwritten or removed. The
+  Antigravity shims have no fallback and still need Developer Mode. Git
+  Bash's plain `ln -s` would copy the whole repository instead, which would
+  not follow `git pull`, so the installer never uses it.
 
 The outbound guard runs on x64 Windows (`bin/my-toolkit-windows-amd64.exe`);
 CI checks the install and the guard on windows-latest with
-`tests/windows/smoke.sh`. ARM64 Windows is not supported: without its binary
+`tests/windows/smoke.sh` (with symlinks, and again with
+`MY_TOOLKIT_NO_SYMLINKS=1` for the junction and copies), and `install.ps1`
+from Windows PowerShell and PowerShell 7, on a checkout made with
+`core.autocrlf=true`. ARM64 Windows is not supported: without its binary
 the guard denies every call that looks outbound. Claude Code turns on its
 PowerShell tool by default on Windows with Git Bash for claude.ai and Console
 accounts; the guard denies a `git push` or `gh` call sent through it, so run
@@ -324,8 +353,12 @@ them in the Bash tool. A `git.exe` or `gh.exe` that another program (node, a
 script) starts does not go through the shims; git still runs the guard's
 hooks for it unless told `--no-verify`.
 
-Under WSL, `install.sh` installs into the WSL home, which Claude Code started
-from Windows does not read. Run Claude Code inside WSL as well.
+Under WSL, run `./scripts/install.sh` in the WSL shell: it is Linux there
+(the Linux binary, `ln -s`, no fallbacks), and CI's ubuntu-latest job covers
+that path. It installs into the WSL home, which Claude Code started from
+Windows does not read, so run Claude Code inside WSL as well. Clone into the
+WSL file system (`~/...`) rather than under `/mnt/c`, so the scripts keep
+their Linux permissions.
 
 ## Antigravity
 
@@ -515,7 +548,7 @@ custom-slash-command/
 ├── hooks/hooks.json               # SessionStart and PreToolUse guard, SessionEnd index, UserPromptSubmit capture
 ├── hooks.json                     # Antigravity: PreToolUse guard on run_command and manage_task
 ├── orca/                          # bin/doctor, bin/start-goal, lib/profile.sh, profiles/ (work, private), settings/goal.deny.json
-├── scripts/                       # install.sh, lib/, hooks/
+├── scripts/                       # install.sh, install.ps1, lib/, hooks/
 └── tests/                         # bats: hooks / install / orca / redact / review-screen / toolkit
 ```
 
