@@ -174,7 +174,8 @@ func TestMain(m *testing.M) {
 // clearInheritedEnv removes what the tests would otherwise take from the
 // shell that started them, as tests/test_env.bash does for the bats tests:
 // the GIT_*, GH_*, MY_*, CLAUDE_*, ORCA_* and AGY_* variables, and every PATH
-// entry holding the guard's git or gh shim.
+// entry holding the guard's git or gh shim. It puts tests/no-gh first, so that
+// a gh without a stub in front of it fails instead of reaching GitHub.
 func clearInheritedEnv() {
 	for _, kv := range os.Environ() {
 		k, _, _ := strings.Cut(kv, "=")
@@ -184,7 +185,11 @@ func clearInheritedEnv() {
 			}
 		}
 	}
-	var kept []string
+	noGh, err := filepath.Abs("../../tests/no-gh")
+	if err != nil {
+		panic(err)
+	}
+	kept := []string{noGh}
 	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
 		if !isShim(filepath.Join(d, "git"), "git") && !isShim(filepath.Join(d, "gh"), "gh") {
 			kept = append(kept, d)
@@ -420,7 +425,7 @@ func (f *fx) exec(dir, command string) {
 	tk := toolkit(f.t)
 	env := []string{
 		"HOME=" + *f.env.Home,
-		"PATH=" + filepath.Join(f.tmp, "stub") + ":" + os.Getenv("PATH"),
+		"PATH=" + filepath.Join(f.tmp, "stub") + string(os.PathListSeparator) + os.Getenv("PATH"),
 		"MY_GUARD_HOOKS=" + filepath.Join(tk, "scripts", "hooks"),
 		"MY_GUARD_GIT_HOOKS=" + HooksDir(f.env),
 		"MY_AUTONOMY_CONF=" + f.env.AutonomyConf,

@@ -8,10 +8,10 @@ package outboundguard
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -305,7 +305,7 @@ var GitPath = "git"
 // repository makes ls-files, which the guard runs, start a program of the
 // repository's choosing.
 func git(dir string, args ...string) (string, bool) {
-	cmd := exec.Command(GitPath, append([]string{"-C", dir, "-c", "core.fsmonitor=false"}, args...)...)
+	cmd := Command(context.Background(), GitPath, append([]string{"-C", dir, "-c", "core.fsmonitor=false"}, args...)...)
 	out, err := cmd.Output()
 	return strings.TrimRight(string(out), "\n"), err == nil
 }

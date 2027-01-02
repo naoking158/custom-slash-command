@@ -101,10 +101,14 @@ check "a git.exe push is denied" test "$(decision Bash 'git.exe push origin feat
 check "a command that sends nothing out passes" test "$(decision Bash 'git status' smoke)" = none
 
 echo "== shims and git hooks"
+# No check may reach GitHub: this gh stands in front of the real one.
+PATH="$repo/tests/no-gh:$PATH"
 # shellcheck disable=SC1090
 . "$env_file"
 check "git runs the guard's shim" test "$(command -v git)" = "$MY_GUARD_HOOKS/shims/git"
 check "gh runs the guard's shim" test "$(command -v gh)" = "$MY_GUARD_HOOKS/shims/gh"
+check "a gh call the guard allows runs the first gh after the shim, a script" \
+  bash -c 'out="$(gh pr view 3 2>&1)"; [ $? -eq 97 ] && [[ "$out" == *"without a stub: gh pr view 3"* ]]'
 
 remote="$work/remote.git"
 w="$work/work tree"

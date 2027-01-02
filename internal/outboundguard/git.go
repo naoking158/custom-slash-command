@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -83,7 +82,7 @@ const LeaseEnv = "MY_GUARD_FORCE_WITH_LEASE"
 func JudgeGit(c *Call, realGit string) (reason string, lease bool) {
 	runGit := func(extra ...string) (string, bool) {
 		args := append(append([]string{}, c.Args[:gitSplit(c.Args)]...), extra...)
-		cmd := exec.Command(realGit, args...)
+		cmd := Command(context.Background(), realGit, args...)
 		cmd.Dir = c.Dir
 		out, err := cmd.Output()
 		return strings.TrimRight(string(out), "\n"), err == nil
@@ -273,7 +272,7 @@ func draftOnly(c *Call, remote string, named bool, remoteRef string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, GhPath, "pr", "list", "-R", host+"/"+slug, "--head", b, "--state", "open",
+	cmd := Command(ctx, GhPath, "pr", "list", "-R", host+"/"+slug, "--head", b, "--state", "open",
 		"--json", "isDraft,headRefName,headRepository", "--limit", "100")
 	cmd.Dir = c.Dir
 	out, err := cmd.Output()

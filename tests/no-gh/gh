@@ -1,0 +1,7 @@
+#!/bin/sh
+# The gh a test reaches when it put no stub of its own on PATH.
+# tests/test_env.bash, the Go tests and tests/windows/smoke.sh put this
+# directory in front of the real gh, which would send the call to GitHub with
+# the user's login.
+echo "no-gh: a test called gh without a stub: gh $*" >&2
+exit 97
