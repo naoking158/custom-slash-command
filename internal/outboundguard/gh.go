@@ -66,13 +66,18 @@ func (c *Call) readArg(f string) string {
 	return readBody(c.path(f))
 }
 
+// msysStdin is what Git Bash makes of /dev/stdin and /dev/fd/0 in the
+// arguments of a Windows program: it follows the links, whose last one names
+// the process.
+var msysStdin = regexp.MustCompile(`^/proc/[0-9]+/fd/0$`)
+
 // isStdin reports whether a file argument names standard input.
 func isStdin(f string) bool {
 	switch f {
 	case "-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0":
 		return true
 	}
-	return false
+	return runtime.GOOS == "windows" && msysStdin.MatchString(f)
 }
 
 // judged runs check and returns the reason it denied, or "".
@@ -404,7 +409,7 @@ func (g *guard) judgeRepos(c *Call, reason string, repos, also []string) (unprot
 			if !fromDir || i > 0 {
 				dir = "<" + repo + " の checkout>"
 			}
-			reason += "（ship の設定はあるが、default branch の保護を確かめた記録がない。" + g.env.LibDir + "/autonomy.sh \"" + dir + "\" を実行する）"
+			reason += "（ship の設定はあるが、default branch の保護を確かめた記録がない。" + filepath.ToSlash(g.env.LibDir) + "/autonomy.sh \"" + filepath.ToSlash(dir) + "\" を実行する）"
 		}
 		decide("deny", reason)
 	}

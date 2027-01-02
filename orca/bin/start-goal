@@ -54,6 +54,8 @@
 # Environment: MY_ORCA_PROFILE.
 # Dependencies: bash, jq, git, awk.
 set -u
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
 DENY_FILE="$ROOT/orca/settings/goal.deny.json"

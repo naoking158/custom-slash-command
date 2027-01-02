@@ -43,6 +43,8 @@
 # Usage: orca/bin/doctor [-h|--help]
 # Dependencies: bash, jq, git, and those of the guard.
 set -u
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 usage() {
   sed -n '2,/^# Dependencies/s/^# \{0,1\}//p' "$0"
@@ -193,7 +195,8 @@ probe_guard() {
   done
   probe "$prelude" "$repo" "$hooks_git config --get core.hooksPath"
   got="$(head -n1 "$PROBE_DIR/out")"
-  if [ "$got" != "$GIT_HOOKS" ] || [ ! -x "$GIT_HOOKS/pre-push" ]; then
+  # -ef: on Windows git names the directory C:\...
+  if [ ! "$got" -ef "$GIT_HOOKS" ] || [ ! -x "$GIT_HOOKS/pre-push" ]; then
     ng "$code" "$label: git does not run the guard's hooks (core.hooksPath is ${got:-unset}, want $GIT_HOOKS with a pre-push)"
     return
   fi

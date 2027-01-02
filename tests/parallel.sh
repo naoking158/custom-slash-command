@@ -49,12 +49,21 @@ if [ -n "${TEST_BASH:-}" ]; then
   export PATH="$BATS_SUITE_TMPDIR/test-bash:$PATH"
 fi
 
-# Job slots: a FIFO holding one byte per free slot. A test takes a byte before
-# it starts and puts it back when it ends.
-mkfifo "$BATS_SUITE_TMPDIR/slots"
-exec 3<>"$BATS_SUITE_TMPDIR/slots"
+# Job slots: a queue holding one byte per free slot. A test takes a byte from
+# fd 3 before it starts and puts it back to fd 4 when it ends. The queue is a
+# FIFO, except on Windows: there a process that inherits an open FIFO hangs now
+# and then, so cat holds the bytes between two pipes (eval: bash 3.2 has no
+# coproc).
+case "${OSTYPE:-}" in
+  msys* | cygwin*)
+    eval 'coproc SLOTS { exec cat; }'
+    exec 3<&"${SLOTS[0]}" 4>&"${SLOTS[1]}" ;;
+  *)
+    mkfifo "$BATS_SUITE_TMPDIR/slots"
+    exec 3<>"$BATS_SUITE_TMPDIR/slots" 4>&3 ;;
+esac
 i=0
-while [ "$i" -lt "$jobs" ]; do printf x >&3; i=$((i + 1)); done
+while [ "$i" -lt "$jobs" ]; do printf x >&4; i=$((i + 1)); done
 
 bats_require_minimum_version() { :; }
 load() {
@@ -189,10 +198,10 @@ run_file() {
       __skip_file="$__out/t$__i.skip"
       export BATS_TEST_NUMBER BATS_TEST_TMPDIR
       [ -z "${TIMING:-}" ] || __t0=$(__now_ms)
-      (__test "$__i") >"$__out/t$__i.log" 2>&1 </dev/null 3>&-
+      (__test "$__i") >"$__out/t$__i.log" 2>&1 </dev/null 3>&- 4>&-
       echo $? >"$__out/t$__i.rc"
       [ -z "${__t0:-}" ] || echo $(($(__now_ms) - __t0)) >"$__out/t$__i.ms"
-      printf x >&3
+      printf x >&4
     ) &
     __i=$((__i + 1))
   done
@@ -224,7 +233,7 @@ run_file() {
 }
 
 trap 'kill $(jobs -p) 2>/dev/null; exit 130' INT TERM
-outs=()
+outs=() pids=()
 k=0
 while [ "$k" -lt ${#files[@]} ]; do
   outs+=("$BATS_SUITE_TMPDIR/f$k")
@@ -236,9 +245,10 @@ for f in "${files[@]}"; do
   # bash reports a failed setpgid of a test's process group on stderr; the
   # file's other errors are shown after the run.
   (run_file "$f" "$BATS_SUITE_TMPDIR/f$k") 2>"$BATS_SUITE_TMPDIR/f$k/stderr" &
+  pids+=($!)
   k=$((k + 1))
 done
-wait
+wait "${pids[@]}"
 
 total=0 failed=0 expected=0
 k=0

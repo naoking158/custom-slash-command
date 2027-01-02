@@ -23,6 +23,7 @@ verdicts() {
 }
 
 @test "the runner gives every fixture test the verdict bats gives" {
+  case "$OSTYPE" in msys* | cygwin*) skip "bats has no Windows build to compare with" ;; esac
   run bats --tap "$FIXTURE"
   local want
   want="$(verdicts)"

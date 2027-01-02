@@ -29,6 +29,8 @@
 # (default 3600), WAIT_CI_INTERVAL between polls (default 15).
 # Dependencies: bash, gh, jq.
 set -u
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 fail() {
   echo "wait-ci: $1" >&2

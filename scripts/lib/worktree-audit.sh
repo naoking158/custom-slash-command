@@ -19,6 +19,8 @@
 #
 # Exit: 0 table printed, 2 bad option, not a git repository or no base ref.
 set -u
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 base=""
 while [ $# -gt 0 ]; do
@@ -167,7 +169,7 @@ git_dir() {
   if [ -d "$1/.git" ]; then printf '%s' "$1/.git"; return 0; fi
   [ -f "$1/.git" ] || return 1
   { IFS= read -r line || [ -n "$line" ]; } <"$1/.git" || return 1
-  case "$line" in gitdir:\ /*) printf '%s' "${line#gitdir: }" ;; gitdir:\ *) printf '%s/%s' "$1" "${line#gitdir: }" ;; *) return 1 ;; esac
+  case "$line" in gitdir:\ /* | gitdir:\ [A-Za-z]:/*) printf '%s' "${line#gitdir: }" ;; gitdir:\ *) printf '%s/%s' "$1" "${line#gitdir: }" ;; *) return 1 ;; esac
 }
 
 projects="$HOME/.claude/projects"
@@ -248,15 +250,18 @@ tail -n +2 "$tmp/worktrees.tsv" | while IFS=$'\t' read -r wt head lock branch; d
   # elsewhere worked in it when it names a file inside it, quotes the path, or
   # runs `cd <wt>` / `-C <wt>`; a bare listing of the path does not count.
   own_ts=0; mention_ts=0
-  paths="($(regex_quote "$wt")|$(regex_quote "$cwt"))"
-  mention_re="$paths"'(/|\\?")|(cd |-C )(\\?"|'"'"')?'"$paths"'([^A-Za-z0-9._-]|$)'
+  # On Windows Claude Code writes C:\x\wt, in the JSON of a session C:\\x\\wt.
+  jwt="$wt"
+  case "$wt" in [A-Za-z]:/*) jwt="${wt//\//\\\\}" ;; esac
+  paths="($(regex_quote "$wt")|$(regex_quote "$cwt")|$(regex_quote "$jwt"))"
+  mention_re="$paths"'(/|\\\\|\\?")|(cd |-C )(\\?"|'"'"')?'"$paths"'([^A-Za-z0-9._-]|$)'
   for d in "$projects/$(slug "$wt")" "$projects/$(slug "$cwt")"; do
     [ -d "$d" ] || continue
     t=$(find "$d" -type f -name '*.jsonl' 2>/dev/null | newest_ts)
     [ "$t" -gt "$own_ts" ] && own_ts="$t"
   done
   while IFS= read -r d; do
-    t=$(grep -rlF --include='*.jsonl' -e "$wt" -e "$cwt" "$d" 2>/dev/null \
+    t=$(grep -rlF --include='*.jsonl' -e "$wt" -e "$cwt" -e "$jwt" "$d" 2>/dev/null \
       | while IFS= read -r f; do grep -qE "$mention_re" "$f" && printf '%s\n' "$f"; done | newest_ts)
     [ "$t" -gt "$mention_ts" ] && mention_ts="$t"
   done <"$tmp/sessiondirs"

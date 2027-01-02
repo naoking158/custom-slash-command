@@ -41,6 +41,8 @@
 # Environment: MY_METRICS_TODAY (YYYY-MM-DD) overrides today, for tests.
 # Dependencies: bash, jq, git, gh.
 set -u -o pipefail
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 usage() {
   echo "usage: autopilot-metrics.sh [--since <Nd|YYYY-MM-DD>] [--until YYYY-MM-DD] [--state-dir DIR] [--checkout PATH]... [--repo OWNER/NAME]..." >&2

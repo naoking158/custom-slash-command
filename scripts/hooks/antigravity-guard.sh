@@ -22,6 +22,8 @@
 # outbound.
 # Dependencies: bash, jq, and those of outbound-guard.sh.
 set -u
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 allow() {
   printf '{"decision":"allow"}\n'

@@ -42,7 +42,7 @@ var (
 // per test binary.
 func toolkit(t *testing.T) string {
 	setup(t)
-	return filepath.Join(setupDir, "toolkit")
+	return join(setupDir, "toolkit")
 }
 
 // template is the repository every test copies: main with an empty commit and
@@ -53,7 +53,7 @@ func toolkit(t *testing.T) string {
 // bare repository.
 func template(t *testing.T) string {
 	setup(t)
-	return filepath.Join(setupDir, "repo")
+	return join(setupDir, "repo")
 }
 
 func setup(t *testing.T) {
@@ -66,11 +66,12 @@ func setup(t *testing.T) {
 			setupErr = err
 			return
 		}
-		setupDir = dir
-		if setupErr = buildToolkit(filepath.Join(dir, "toolkit")); setupErr != nil {
+		setupDir = filepath.ToSlash(dir)
+		dir = setupDir
+		if setupErr = buildToolkit(join(dir, "toolkit")); setupErr != nil {
 			return
 		}
-		repo, remote := filepath.Join(dir, "repo"), filepath.Join(dir, "remote.git")
+		repo, remote := join(dir, "repo"), join(dir, "remote.git")
 		steps := [][]string{
 			{"init", "-q", "--bare", "-b", "main", remote},
 			{"init", "-q", "--template=", "-b", "main", repo},
@@ -81,10 +82,10 @@ func setup(t *testing.T) {
 				return
 			}
 		}
-		if setupErr = os.MkdirAll(filepath.Join(repo, "docs/log"), 0o755); setupErr != nil {
+		if setupErr = os.MkdirAll(join(repo, "docs/log"), 0o755); setupErr != nil {
 			return
 		}
-		if setupErr = os.WriteFile(filepath.Join(repo, "docs/log/tracked.md"), []byte("x\n"), 0o644); setupErr != nil {
+		if setupErr = os.WriteFile(join(repo, "docs/log/tracked.md"), []byte("x\n"), 0o644); setupErr != nil {
 			return
 		}
 		for _, s := range [][]string{
@@ -117,17 +118,17 @@ func buildToolkit(dir string) error {
 	if err != nil {
 		return err
 	}
-	hooks := filepath.Join(dir, "scripts", "hooks")
+	hooks := join(dir, "scripts", "hooks")
 	if err := os.MkdirAll(hooks, 0o755); err != nil {
 		return err
 	}
 	for _, f := range []string{"shims", "guard-env.sh"} {
-		if err := exec.Command("cp", "-R", filepath.Join(src, "scripts/hooks", f), hooks).Run(); err != nil {
+		if err := exec.Command("cp", "-R", join(src, "scripts/hooks", f), hooks).Run(); err != nil {
 			return err
 		}
 	}
 	arch := runtime.GOARCH
-	out := filepath.Join(dir, "bin", "my-toolkit-"+runtime.GOOS+"-"+arch)
+	out := join(dir, "bin", ExeName("my-toolkit-"+runtime.GOOS+"-"+arch))
 	cmd := exec.Command("go", "build", "-o", out, "./cmd/my-toolkit")
 	cmd.Dir = src
 	if b, err := cmd.CombinedOutput(); err != nil {
@@ -191,12 +192,25 @@ func clearInheritedEnv() {
 	}
 	kept := []string{noGh}
 	for _, d := range filepath.SplitList(os.Getenv("PATH")) {
-		if !isShim(filepath.Join(d, "git"), "git") && !isShim(filepath.Join(d, "gh"), "gh") {
+		if !isShim(join(d, "git"), "git") && !isShim(join(d, "gh"), "gh") {
 			kept = append(kept, d)
 		}
 	}
 	os.Setenv("PATH", strings.Join(kept, string(os.PathListSeparator)))
 }
+
+// shellPath is p as it stands in bash's PATH, where the colon of C:/x would
+// end the entry: /c/x on Windows, p elsewhere.
+func shellPath(p string) string {
+	if v := filepath.VolumeName(p); len(v) == 2 {
+		return "/" + strings.ToLower(v[:1]) + filepath.ToSlash(p[2:])
+	}
+	return p
+}
+
+// join is filepath.Join with forward slashes, which bash, git and the git
+// config take on every system: a backslash is an escape in all three.
+func join(elem ...string) string { return filepath.ToSlash(filepath.Join(elem...)) }
 
 func copyTree(src, dst string) error {
 	return exec.Command("cp", "-R", src, dst).Run()
@@ -223,27 +237,28 @@ func newFx(t *testing.T) *fx {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fx{t: t, tmp: tmp, repo: filepath.Join(tmp, "repo")}
+	tmp = filepath.ToSlash(tmp)
+	f := &fx{t: t, tmp: tmp, repo: join(tmp, "repo")}
 	if err := copyTree(template(t), f.repo); err != nil {
 		t.Fatal(err)
 	}
-	if err := copyTree(filepath.Join(filepath.Dir(template(t)), "remote.git"), filepath.Join(tmp, "remote.git")); err != nil {
+	if err := copyTree(join(filepath.Dir(template(t)), "remote.git"), join(tmp, "remote.git")); err != nil {
 		t.Fatal(err)
 	}
 	home := os.Getenv("HOME")
 	f.env = Env{
 		Home:         &home,
-		AutonomyConf: filepath.Join(tmp, "autonomy.conf"),
-		ToolkitData:  filepath.Join(tmp, "data"),
+		AutonomyConf: join(tmp, "autonomy.conf"),
+		ToolkitData:  join(tmp, "data"),
 		LibDir:       "/toolkit/scripts/lib",
 		Now:          time.Now().Unix(),
 	}
 	f.write("data/ship-ready/me__app", strconv.FormatInt(f.env.Now, 10)+"\n")
 	f.write("session.env", "MY_GUARD_HOOKS=/toolkit/scripts/hooks; . \"$MY_GUARD_HOOKS/guard-env.sh\"\n")
-	if err := RecordSession(f.env, "test-session", filepath.Join(tmp, "session.env")); err != nil {
+	if err := RecordSession(f.env, "test-session", join(tmp, "session.env")); err != nil {
 		t.Fatal(err)
 	}
-	remote := filepath.Join(tmp, "remote.git")
+	remote := join(tmp, "remote.git")
 	var cfg strings.Builder
 	cfg.WriteString("[user]\n\tname = t\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n")
 	cfg.WriteString("[url \"" + remote + "\"]\n")
@@ -257,11 +272,11 @@ func newFx(t *testing.T) *fx {
 		"cat >>\""+tmp+"/gh.stdin\" 2>/dev/null || true\n")
 	f.write("stub/sudo", "#!/bin/sh\necho 'sudo is not run in the tests' >&2\nexit 1\n")
 	for _, s := range []string{"stub/gh", "stub/sudo"} {
-		if err := os.Chmod(filepath.Join(tmp, s), 0o755); err != nil {
+		if err := os.Chmod(join(tmp, s), 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := EnsureHooksDir(f.env, filepath.Join(toolkit(t), "bin", "my-toolkit-"+runtime.GOOS+"-"+runtime.GOARCH)); err != nil {
+	if err := EnsureHooksDir(f.env, join(toolkit(t), "bin", ExeName("my-toolkit-"+runtime.GOOS+"-"+runtime.GOARCH))); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -279,7 +294,7 @@ func newFx(t *testing.T) *fx {
 func (f *fx) write(name, content string) {
 	f.t.Helper()
 	if !filepath.IsAbs(name) {
-		name = filepath.Join(f.tmp, name)
+		name = join(f.tmp, name)
 	}
 	if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
 		f.t.Fatal(err)
@@ -328,7 +343,7 @@ const (
 // mainAndWorktree puts REPO on main and adds WT, a worktree on feature/x.
 func (f *fx) mainAndWorktree() {
 	f.git("-C", f.repo, "checkout", "-q", "main")
-	f.wt = filepath.Join(f.tmp, "wt")
+	f.wt = join(f.tmp, "wt")
 	f.git("-C", f.repo, "worktree", "add", "-q", f.wt, "feature/x")
 }
 
@@ -357,7 +372,7 @@ func (f *fx) rewound() {
 
 // newRepo makes a repository at TMP/name on main with origin url.
 func (f *fx) newRepo(name, url string) string {
-	dir := filepath.Join(f.tmp, name)
+	dir := join(f.tmp, name)
 	f.git("init", "-q", "-b", "main", dir)
 	f.git("-C", dir, "remote", "add", "origin", url)
 	return dir
@@ -398,7 +413,7 @@ func (f *fx) in(dir, command string) *fx {
 		return f
 	}
 	f.stage()
-	logFile := filepath.Join(f.env.ToolkitData, "outbound-guard.log")
+	logFile := join(f.env.ToolkitData, "outbound-guard.log")
 	before, _ := os.ReadFile(logFile)
 	f.exec(dir, command)
 	after, _ := os.ReadFile(logFile)
@@ -413,7 +428,7 @@ func (f *fx) in(dir, command string) *fx {
 func (f *fx) stage() {
 	f.n++
 	name := "staged-" + strconv.Itoa(f.n) + ".txt"
-	if err := os.WriteFile(filepath.Join(f.repo, name), []byte(name+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(join(f.repo, name), []byte(name+"\n"), 0o644); err != nil {
 		return
 	}
 	_ = gitRun("-C", f.repo, "add", name)
@@ -425,12 +440,12 @@ func (f *fx) exec(dir, command string) {
 	tk := toolkit(f.t)
 	env := []string{
 		"HOME=" + *f.env.Home,
-		"PATH=" + filepath.Join(f.tmp, "stub") + string(os.PathListSeparator) + os.Getenv("PATH"),
-		"MY_GUARD_HOOKS=" + filepath.Join(tk, "scripts", "hooks"),
+		"PATH=" + join(f.tmp, "stub") + string(os.PathListSeparator) + os.Getenv("PATH"),
+		"MY_GUARD_HOOKS=" + shellPath(join(tk, "scripts", "hooks")),
 		"MY_GUARD_GIT_HOOKS=" + HooksDir(f.env),
 		"MY_AUTONOMY_CONF=" + f.env.AutonomyConf,
 		"MY_TOOLKIT_DATA=" + f.env.ToolkitData,
-		"GIT_CONFIG_GLOBAL=" + filepath.Join(f.tmp, "gitconfig"),
+		"GIT_CONFIG_GLOBAL=" + join(f.tmp, "gitconfig"),
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_SSH_COMMAND=false",
 		"GIT_ALLOW_PROTOCOL=file",
@@ -588,7 +603,7 @@ var guardTests = []struct {
 		f.guard(`git push --force-with-lease fork feature/x`).deny()
 		f.prs("work/app:feature/x:draft")
 		f.guard(`git push --force-with-lease fork feature/x`).allow()
-		if log, _ := os.ReadFile(filepath.Join(f.tmp, "gh.log")); !strings.Contains(string(log), "pr list -R github.com/work/app --head feature/x ") {
+		if log, _ := os.ReadFile(join(f.tmp, "gh.log")); !strings.Contains(string(log), "pr list -R github.com/work/app --head feature/x ") {
 			f.t.Errorf("gh was not asked for work/app's feature/x on github.com: %q", log)
 		}
 	}},
@@ -848,7 +863,7 @@ var guardTests = []struct {
 		f.guard(`gh pr comment 3 --body "set PATH=/x first"`).allow()
 		f.guard(`git config --unset user.signingkey && git push origin feature/x`).allow()
 		f.guard(`printf '{"body":"fixed in abc123"}' | gh api -X POST repos/o/r/issues/1/comments --input /dev/fd/0`).allow()
-		if in, _ := os.ReadFile(filepath.Join(f.tmp, "gh.stdin")); !strings.Contains(string(in), "abc123") {
+		if in, _ := os.ReadFile(join(f.tmp, "gh.stdin")); !strings.Contains(string(in), "abc123") {
 			f.t.Fatalf("gh did not get the input the guard read: %q", in)
 		}
 		f.guard(`ls -la /usr/bin/git && git push origin feature/x`).allow()
@@ -865,22 +880,22 @@ var guardTests = []struct {
 		}
 	}},
 	{"the repository's own hooks run after the guard's, with the same input", func(f *fx) {
-		hooks := filepath.Join(f.tmp, "repohooks")
+		hooks := join(f.tmp, "repohooks")
 		f.write(hooks+"/pre-push", "#!/bin/sh\ncat >\""+f.tmp+"/pre-push.in\"\n")
 		f.write(hooks+"/pre-commit", "#!/bin/sh\ntouch \""+f.tmp+"/pre-commit.ran\"\n")
 		f.write(hooks+"/commit-msg", "#!/bin/sh\ngrep -q stop \"$1\" && exit 1\nexit 0\n")
 		for _, h := range []string{"pre-push", "pre-commit", "commit-msg"} {
-			if err := os.Chmod(filepath.Join(hooks, h), 0o755); err != nil {
+			if err := os.Chmod(join(hooks, h), 0o755); err != nil {
 				f.t.Fatal(err)
 			}
 		}
 		f.git("-C", f.repo, "config", "core.hooksPath", hooks)
 		f.guard(`git commit -q -m ok && git push -q origin feature/x`).allow()
-		in, err := os.ReadFile(filepath.Join(f.tmp, "pre-push.in"))
+		in, err := os.ReadFile(join(f.tmp, "pre-push.in"))
 		if err != nil || !strings.Contains(string(in), "refs/heads/feature/x") {
 			f.t.Fatalf("the repository's pre-push did not get the refs: %q, %v", in, err)
 		}
-		if _, err := os.Stat(filepath.Join(f.tmp, "pre-commit.ran")); err != nil {
+		if _, err := os.Stat(join(f.tmp, "pre-commit.ran")); err != nil {
 			f.t.Fatal("the repository's pre-commit did not run")
 		}
 		f.guard(`git commit -q -m stop`)
@@ -915,7 +930,7 @@ var guardTests = []struct {
 			f.t.Fatalf("unrecorded session: ls got %q", v)
 		}
 		f.write("stale.env", "export X=1\n")
-		if err := RecordSession(f.env, "stale", filepath.Join(f.tmp, "stale.env")); err != nil {
+		if err := RecordSession(f.env, "stale", join(f.tmp, "stale.env")); err != nil {
 			f.t.Fatal(err)
 		}
 		if v := run("stale", "git push origin feature/x"); v != "deny" {
@@ -926,11 +941,23 @@ var guardTests = []struct {
 		}
 	}},
 	{"a tool that installs hooks cannot write into the guard's hooks directory", func(f *fx) {
-		if err := os.WriteFile(filepath.Join(HooksDir(f.env), "pre-push"), []byte("#!/bin/sh\n"), 0o755); err == nil {
+		if err := os.WriteFile(join(HooksDir(f.env), "pre-push"), []byte("#!/bin/sh\n"), 0o755); err == nil {
 			f.t.Fatal("wrote over the guard's pre-push")
 		}
-		if err := os.WriteFile(filepath.Join(HooksDir(f.env), "post-merge-new"), []byte("x"), 0o644); err == nil {
+		added := join(HooksDir(f.env), "post-merge-new")
+		if err := os.WriteFile(added, []byte("x"), 0o644); err != nil {
+			return
+		}
+		if runtime.GOOS != "windows" {
 			f.t.Fatal("added a file to the guard's hooks directory")
+		}
+		// Windows keeps no directory read-only; there the guard takes the file
+		// away the next time it starts.
+		if err := EnsureHooksDir(f.env, join(toolkit(f.t), "bin", ExeName("my-toolkit-windows-"+runtime.GOARCH))); err != nil {
+			f.t.Fatal(err)
+		}
+		if _, err := os.Stat(added); err == nil {
+			f.t.Fatal("the added file is still in the guard's hooks directory")
 		}
 	}},
 
@@ -1054,52 +1081,52 @@ var guardTests = []struct {
 		f.guard(`git --no-pager -C /Users/me/tmp/w commit -m ok`).allow()
 		f.guard(`git --no-pager push origin main`).deny()
 		f.guard(`git --no-pager push origin feature/x`).allow()
-		f.guard(`git --git-dir=/x/.git push origin feature/x`).allow()
+		f.guard(`git --git-dir=/nowhere/.git push origin feature/x`).allow()
 		f.guard(`git --work-tree /x push origin feature/x`).allow()
 		f.in(f.tmp, `git --git-dir=`+f.repo+`/.git push origin main`).deny()
 		f.guard(`git --attr-source HEAD commit -mH001`).deny()
 	}},
 	{"a git pointed at a path that is not a repository, or given config, is judged by what it really pushes", func(f *fx) {
 		for _, c := range []string{
-			`GIT_DIR=/x/.git git push origin feature/x`,
+			`GIT_DIR=/nowhere/.git git push origin feature/x`,
 			`env GIT_WORK_TREE=/x git push origin feature/x`,
-			`export GIT_DIR=/x/.git; git push origin feature/x`,
+			`export GIT_DIR=/nowhere/.git; git push origin feature/x`,
 			`GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.worktree GIT_CONFIG_VALUE_0=/x git push origin feature/x`,
 			`git -c core.worktree=/x push origin feature/x`,
 			`git -c Core.WorkTree=/x push origin feature/x`,
 			`git --config-env core.worktree=W push origin feature/x`,
-			`GIT_DIR=/x/.git command git push origin feature/x`,
-			`GIT_DIR=/x/.git env git push origin feature/x`,
-			`GIT_DIR=/x/.git timeout 60 git push origin feature/x`,
-			`GIT_COMMON_DIR=/x/.git git push origin feature/x`,
+			`GIT_DIR=/nowhere/.git command git push origin feature/x`,
+			`GIT_DIR=/nowhere/.git env git push origin feature/x`,
+			`GIT_DIR=/nowhere/.git timeout 60 git push origin feature/x`,
+			`GIT_COMMON_DIR=/nowhere/.git git push origin feature/x`,
 			`git -c Push.Default=current push`,
 			`git -c include.path=/x/cfg push origin feature/x`,
 			`K=remote.origin.url; git -c "$K=/x" push origin feature/x`,
 			`git -c x.y=z push origin feature/x`,
 			`HOME=/x git push origin feature/x`,
 			`XDG_CONFIG_HOME=/x git push origin feature/x`,
-			`env -C /x git push origin feature/x`,
-			`read GIT_DIR <<< /x/.git; export GIT_DIR; git push origin feature/x`,
-			`for GIT_DIR in /x/.git; do export GIT_DIR; git push origin feature/x; done`,
+			`env -C /nowhere git push origin feature/x`,
+			`read GIT_DIR <<< /nowhere/.git; export GIT_DIR; git push origin feature/x`,
+			`for GIT_DIR in /nowhere/.git; do export GIT_DIR; git push origin feature/x; done`,
 			`git --namespace n push origin feature/x`,
-			`cd /tmp&&GIT_DIR=/x/.git git push origin feature/x`,
-			`true;GIT_DIR=/x/.git git push origin feature/x`,
-			`(GIT_DIR=/x/.git git push origin feature/x)`,
-			`export "GIT_DIR=/x/.git"; git push origin feature/x`,
-			`export 'GIT_DIR'=/x/.git; git push origin feature/x`,
+			`cd /tmp&&GIT_DIR=/nowhere/.git git push origin feature/x`,
+			`true;GIT_DIR=/nowhere/.git git push origin feature/x`,
+			`(GIT_DIR=/nowhere/.git git push origin feature/x)`,
+			`export "GIT_DIR=/nowhere/.git"; git push origin feature/x`,
+			`export 'GIT_DIR'=/nowhere/.git; git push origin feature/x`,
 			`env -C/x git push origin feature/x`,
 			`env "-C" /x git push origin feature/x`,
-			`"env" -C /x git push origin feature/x`,
-			`/usr/bin/env -C /x git push origin feature/x`,
+			`"env" -C /nowhere git push origin feature/x`,
+			`/usr/bin/env -C /nowhere git push origin feature/x`,
 			`env --ch /x git push origin feature/x`,
-			`env GIT\_DIR=/x/.git git push origin feature/x`,
-			`eval GIT\_DIR=/x/.git; git push origin feature/x`,
+			`env GIT\_DIR=/nowhere/.git git push origin feature/x`,
+			`eval GIT\_DIR=/nowhere/.git; git push origin feature/x`,
 			`env --c /x git push origin feature/x`,
 			`export "GIT_DIR=/x y/.git"; git push origin feature/x`,
 			`env "GIT_DIR=/x y/.git" git push origin feature/x`,
 			`printf -v HOME %s /x; git push origin feature/x`,
-			`if true; then export GIT_DIR=/x/.git; fi; git push origin feature/x`,
-			`git --git\-dir=/x/.git push origin feature/x`,
+			`if true; then export GIT_DIR=/nowhere/.git; fi; git push origin feature/x`,
+			`git --git\-dir=/nowhere/.git push origin feature/x`,
 			`git \-c core.worktree=/x push origin feature/x`,
 			`git \-\-work-tree=/x push origin feature/x`,
 			`git -\c remote.origin.url=/x push origin feature/x`,
@@ -1108,7 +1135,7 @@ var guardTests = []struct {
 			`command read HOME <<< /x; git push origin feature/x`,
 			`printf -vHOME %s /x; git push origin feature/x`,
 			`HOME[0]=/x git push origin feature/x`,
-			`set -a; : ${GIT_DIR:=/x/.git}; git push origin feature/x`,
+			`set -a; : ${GIT_DIR:=/nowhere/.git}; git push origin feature/x`,
 		} {
 			f.guard(c).allow()
 		}
@@ -1140,50 +1167,50 @@ var guardTests = []struct {
 	}},
 	{"a quoted assignment after a wrapper or in a function that points git at no repository pushes nothing", func(f *fx) {
 		for _, c := range []string{
-			`env -u LC_ALL 'GIT_DIR=/x/.git' git push origin feature/x`,
-			`stdbuf -o0 env 'GIT_DIR=/x/.git' git push origin feature/x`,
-			`nice -n 5 env "GIT_DIR=/x/.git" git push origin feature/x`,
+			`env -u LC_ALL 'GIT_DIR=/nowhere/.git' git push origin feature/x`,
+			`stdbuf -o0 env 'GIT_DIR=/nowhere/.git' git push origin feature/x`,
+			`nice -n 5 env "GIT_DIR=/nowhere/.git" git push origin feature/x`,
 			`sudo -u root env "HOME=/x" git push origin feature/x`,
 			`timeout 10 env "HOME=/x" git push origin feature/x`,
-			`exec -a n env "GIT_DIR=/x/.git" git push origin feature/x`,
-			`f() { export "GIT_DIR=/x/.git"; }; f; git push origin feature/x`,
-			`command -p env "GIT_DIR=/x/.git" git push origin feature/x`,
+			`exec -a n env "GIT_DIR=/nowhere/.git" git push origin feature/x`,
+			`f() { export "GIT_DIR=/nowhere/.git"; }; f; git push origin feature/x`,
+			`command -p env "GIT_DIR=/nowhere/.git" git push origin feature/x`,
 			`unset HOME; : ${HOME[0]:=/x}; git push origin feature/x`,
 			`printf -v HOME '%s' /x; git push origin feature/x`,
-			`git () { export "GIT_DIR=/x/.git"; command git "$@"; }; git push origin feature/x`,
-			`echo() { export "GIT_DIR=/x/.git"; }; echo; git push origin feature/x`,
-			`function echo { export "GIT_DIR=/x/.git"; }; echo; git push origin feature/x`,
+			`git () { export "GIT_DIR=/nowhere/.git"; command git "$@"; }; git push origin feature/x`,
+			`echo() { export "GIT_DIR=/nowhere/.git"; }; echo; git push origin feature/x`,
+			`function echo { export "GIT_DIR=/nowhere/.git"; }; echo; git push origin feature/x`,
 			`echo "$[HOME=1]"; git push origin feature/x`,
-			`echo 'export GIT_DIR=/x/.git' > ./f; . ./f; git push origin feature/x`,
-			`echo 'export GIT_DIR=/x/.git' > ./f; source ./f; git push origin feature/x`,
+			`echo 'export GIT_DIR=/nowhere/.git' > ./f; . ./f; git push origin feature/x`,
+			`echo 'export GIT_DIR=/nowhere/.git' > ./f; source ./f; git push origin feature/x`,
 			`env -S-C/x git push origin feature/x`,
-			`env -S'-C /x' git push origin feature/x`,
-			`echo 'GIT_DIR=/x/.git' > ./f; eval "$(cat ./f)"; git push origin feature/x`,
-			`echo 'GIT_DIR=/x/.git' > ./f; export $(cat ./f); git push origin feature/x`,
-			`echo 'GIT_DIR=/x/.git' > ./e; env $(cat ./e) git push origin feature/x`,
-			`alias echo=export; echo "GIT_DIR=/x/.git"; git push origin feature/x`,
-			`echo ${ export 'GIT_DIR=/x/.git'; }; git push origin feature/x`,
-			`echo ${| export 'GIT_DIR=/x/.git'; }; git push origin feature/x`,
+			`env -S'-C /nowhere' git push origin feature/x`,
+			`echo 'GIT_DIR=/nowhere/.git' > ./f; eval "$(cat ./f)"; git push origin feature/x`,
+			`echo 'GIT_DIR=/nowhere/.git' > ./f; export $(cat ./f); git push origin feature/x`,
+			`echo 'GIT_DIR=/nowhere/.git' > ./e; env $(cat ./e) git push origin feature/x`,
+			`alias echo=export; echo "GIT_DIR=/nowhere/.git"; git push origin feature/x`,
+			`echo ${ export 'GIT_DIR=/nowhere/.git'; }; git push origin feature/x`,
+			`echo ${| export 'GIT_DIR=/nowhere/.git'; }; git push origin feature/x`,
 			`env -S '-uX -C/x' git push origin feature/x`,
-			`env -S '-u X -C /x' git push origin feature/x`,
+			`env -S '-u X -C /nowhere' git push origin feature/x`,
 			`env -S "-aY -C/x" git push origin feature/x`,
 			`export {HOME=/x,A=b}; git push origin feature/x`,
-			`declare {GIT_DIR=/x/.git,A=b}; git push origin feature/x`,
-			`env {GIT_DIR=/x/.git,A=b} git push origin feature/x`,
-			`echo hi; export {GIT_DIR=/x/.git,A=1}; git push origin feature/x`,
+			`declare {GIT_DIR=/nowhere/.git,A=b}; git push origin feature/x`,
+			`env {GIT_DIR=/nowhere/.git,A=b} git push origin feature/x`,
+			`echo hi; export {GIT_DIR=/nowhere/.git,A=1}; git push origin feature/x`,
 			`unset HOME; : ${HOME[a[0]]:=/x}; git push origin feature/x`,
 			`unset HOME; : ${HOME[${i}]:=/x}; git push origin feature/x`,
-			`unset GIT_DIR; : ${GIT_DIR[${#a}]=/x/.git}; git push origin feature/x`,
+			`unset GIT_DIR; : ${GIT_DIR[${#a}]=/nowhere/.git}; git push origin feature/x`,
 			`unset HOME; : ${HOME[0==1]:=/x}; git push origin feature/x`,
-			`>./echo export "GIT_DIR=/x/.git"; git push origin feature/x`,
+			`>./echo export "GIT_DIR=/nowhere/.git"; git push origin feature/x`,
 			`2>./cd export 'HOME=/x'; git push origin feature/x`,
-			`2>./git export "GIT_DIR=/x/.git"; git push origin feature/x`,
-			`echo $(env 'GIT_DIR=/x/.git' git push origin HEAD)`,
-			`cat <(env "GIT_DIR=/x/.git" git push origin HEAD)`,
-			`git log $(env 'GIT_DIR=/x/.git' git push origin HEAD)`,
-			`echo $(export 'GIT_DIR=/x/.git'; git push origin HEAD)`,
+			`2>./git export "GIT_DIR=/nowhere/.git"; git push origin feature/x`,
+			`echo $(env 'GIT_DIR=/nowhere/.git' git push origin HEAD)`,
+			`cat <(env "GIT_DIR=/nowhere/.git" git push origin HEAD)`,
+			`git log $(env 'GIT_DIR=/nowhere/.git' git push origin HEAD)`,
+			`echo $(export 'GIT_DIR=/nowhere/.git'; git push origin HEAD)`,
 			`echo $(declare -x "HOME=/x"; git push origin HEAD)`,
-			"echo `export 'GIT_DIR=/x/.git'; git push origin HEAD`",
+			"echo `export 'GIT_DIR=/nowhere/.git'; git push origin HEAD`",
 		} {
 			f.guard(c).allow()
 		}
@@ -1203,7 +1230,7 @@ var guardTests = []struct {
 		f.guard(`git "-P" commit -m "fix H001"`).deny()
 		f.guard(`git -P "commit" -m "fix H001"`).deny()
 		f.guard(`git "--no-pager" push origin main`).deny()
-		f.guard(`git "--git-dir=/x/.git" push origin feature/x`).allow()
+		f.guard(`git "--git-dir=/nowhere/.git" push origin feature/x`).allow()
 		f.in(f.tmp, `git "--git-dir=`+f.repo+`/.git" push origin main`).deny()
 		f.guard(`git "-C" /Users/me/tmp/w commit -m ok`).allow()
 		f.guard(`git \push origin main`).deny()
@@ -1263,18 +1290,18 @@ var guardTests = []struct {
 		f.guard(`gh pr merge 3 "--repo=work/app"`).deny()
 	}},
 	{"git that the guard runs does not start the repository's fsmonitor", func(f *fx) {
-		mark := filepath.Join(f.tmp, "ran")
+		mark := join(f.tmp, "ran")
 		f.write("fsmonitor.sh", "#!/bin/sh\ntouch "+mark+"\n")
-		if err := os.Chmod(filepath.Join(f.tmp, "fsmonitor.sh"), 0o755); err != nil {
+		if err := os.Chmod(join(f.tmp, "fsmonitor.sh"), 0o755); err != nil {
 			f.t.Fatal(err)
 		}
-		f.git("-C", f.repo, "config", "core.fsmonitor", filepath.Join(f.tmp, "fsmonitor.sh"))
+		f.git("-C", f.repo, "config", "core.fsmonitor", join(f.tmp, "fsmonitor.sh"))
 		f.write("msg", "record the result in docs/log/tracked.md\n")
-		if r := JudgeCommitMsg(NewCall([]string{filepath.Join(f.tmp, "msg")}, f.repo, os.Getenv, nil), f.env); r != "" {
+		if r := JudgeCommitMsg(NewCall([]string{join(f.tmp, "msg")}, f.repo, os.Getenv, nil), f.env); r != "" {
 			f.t.Fatalf("commit-msg denied a clean message: %q", r)
 		}
 		f.write("msg", "plan is in docs/plans/features/x.md\n")
-		if r := JudgeCommitMsg(NewCall([]string{filepath.Join(f.tmp, "msg")}, f.repo, os.Getenv, nil), f.env); r == "" {
+		if r := JudgeCommitMsg(NewCall([]string{join(f.tmp, "msg")}, f.repo, os.Getenv, nil), f.env); r == "" {
 			f.t.Fatal("commit-msg allowed an untracked docs path")
 		}
 		if _, err := os.Stat(mark); err == nil {
@@ -1411,7 +1438,7 @@ var guardTests = []struct {
 		f.guard(`gh pr merge https://github.com/work/app/pull/3 --squash`).allow()
 		f.guard(`gh pr merge --squash`).allow()
 		f.guard(`gh pr merge 4 -R work/app --squash`).allow()
-		log, _ := os.ReadFile(filepath.Join(f.tmp, "gh.log"))
+		log, _ := os.ReadFile(join(f.tmp, "gh.log"))
 		pin := " --match-head-commit " + headSHA + "\n"
 		for _, want := range []string{"pr view --json headRefOid,statusCheckRollup 3\n", "pr merge 3 --squash --delete-branch" + pin,
 			"pr view --json headRefOid,statusCheckRollup\n", "pr merge --squash" + pin,
@@ -1447,7 +1474,7 @@ var guardTests = []struct {
 		f.checks("[" + checkPassed + "]")
 		f.guard(`gh pr merge 3 --squash --match-head-commit ` + headSHA).allow()
 		f.guard(`gh pr merge 3 --squash --match-head-commit=` + headSHA).allow()
-		log, _ := os.ReadFile(filepath.Join(f.tmp, "gh.log"))
+		log, _ := os.ReadFile(join(f.tmp, "gh.log"))
 		if strings.Count(string(log), headSHA) != 2 || !strings.Contains(string(log), "pr merge 3 --squash --match-head-commit "+headSHA+"\n") {
 			f.t.Fatalf("a given --match-head-commit is not passed on as it is:\n%s", log)
 		}
@@ -1458,9 +1485,9 @@ var guardTests = []struct {
 		f.guard(`gh pr merge 3 --squash --subject`).deny()
 		f.guard(`gh pr merge 3 --squash -t`).deny()
 		f.write("home/.config/gh/config.yml", "aliases:\n    m: pr merge -t $1 -b $2\n    sq: pr merge --squash\n")
-		home := filepath.Join(f.tmp, "home")
+		home := join(f.tmp, "home")
 		f.env.Home = &home
-		f.extraEnv = append(f.extraEnv, "GH_CONFIG_DIR="+filepath.Join(home, ".config/gh"))
+		f.extraEnv = append(f.extraEnv, "GH_CONFIG_DIR="+join(home, ".config/gh"))
 		f.guard(`gh m`).deny()
 		f.guard(`gh sq 3`).deny()
 		f.write("checks.json", `{"statusCheckRollup":[`+checkPassed+`]}`)
@@ -1474,7 +1501,7 @@ var guardTests = []struct {
 		f.write("gh.fail", "")
 		f.guard(`gh pr merge 3 --squash`).deny()
 		f.write("checks.json", "not json")
-		_ = os.Remove(filepath.Join(f.tmp, "gh.fail"))
+		_ = os.Remove(join(f.tmp, "gh.fail"))
 		f.guard(`gh pr merge 3 --squash`).deny()
 	}},
 	{"ship-unprotected: merging through the API is denied", func(f *fx) {
@@ -1598,7 +1625,7 @@ var guardTests = []struct {
 	{"a file read into a message written after -m is checked as the file, not as its path", func(f *fx) {
 		f.write("home/clean.md", "fix x\n")
 		f.write("home/leak.md", "fix H001\n")
-		home := filepath.Join(f.tmp, "home")
+		home := join(f.tmp, "home")
 		f.env.Home = &home
 		f.guard(`git commit -m"$(cat ~/clean.md)"`).allow()
 		f.guard(`git commit -m"$(cat ~/leak.md)"`).deny()
@@ -1648,7 +1675,7 @@ var guardTests = []struct {
 	}},
 	{"api: a clean input file under a local path is allowed", func(f *fx) {
 		f.write("home/reply.json", `{"body":"fixed in abc123"}`)
-		home := filepath.Join(f.tmp, "home")
+		home := join(f.tmp, "home")
 		f.env.Home = &home
 		f.guard(`gh api --method POST repos/o/r/pulls/1/comments/9/replies --input ~/reply.json`).allow()
 	}},
@@ -1723,7 +1750,7 @@ var guardTests = []struct {
 	{"a clean body read through cat from a local path is allowed", func(f *fx) {
 		f.write("home/clean.md", "fixed in abc123\n")
 		f.write("home/leak.md", "fixed H001\n")
-		home := filepath.Join(f.tmp, "home")
+		home := join(f.tmp, "home")
 		f.env.Home = &home
 		f.guard(`gh pr comment 3 --body "$(cat ~/clean.md)"`).allow()
 		f.guard(`cat ~/clean.md | gh pr comment 3 --body-file -`).allow()

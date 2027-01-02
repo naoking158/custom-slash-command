@@ -36,3 +36,15 @@ fake_bin() {
   mv -f "$tmp" "$copy"
   ln -sfn "$copy" "$1"
 }
+
+# link_tool DIR NAME — make DIR/NAME run the NAME on PATH. A symlink, except
+# on Windows, where a program started through one does not find the DLLs next
+# to the real file: there it is a script.
+link_tool() {
+  local real
+  real="$(type -P "$2")" || return 1
+  case "${OSTYPE:-}" in
+    msys* | cygwin*) printf '#!/bin/bash\nexec %q "$@"\n' "$real" >"$1/$2" ;;
+    *) ln -sf "$real" "$1/$2" ;;
+  esac
+}

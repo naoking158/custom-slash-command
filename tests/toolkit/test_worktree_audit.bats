@@ -21,10 +21,11 @@ setup() {
   export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
   REPO_ROOT="$(cd "$BATS_TEST_DIRNAME/../.." && pwd -P)"
   AUDIT="$REPO_ROOT/scripts/lib/worktree-audit.sh"
-  TMP="$(cd "$BATS_TEST_TMPDIR" && pwd -P)"
+  BIN="$(cd "$BATS_TEST_TMPDIR" && pwd -P)/bin"
+  TMP="$(native "$(cd "$BATS_TEST_TMPDIR" && pwd -P)")"
   mkdir -p "$TMP/bin" "$TMP/home"
   export HOME="$TMP/home"
-  export PATH="$TMP/bin:$(path_without_orca)"
+  export PATH="$BIN:$(path_without_orca)"
   if command -v orca >/dev/null; then return 1; fi
   echo '[]' >"$TMP/prs.json"
   export FAKE="$TMP"
@@ -158,6 +159,20 @@ audit() {
   echo '{}' >"$d/session.jsonl"
   audit
   [ "$(field "$TMP/own" BUCKET)" = "verify-recent-chat" ]
+}
+
+@test "on Windows a session naming the worktree with backslashes makes verify-recent-chat" {
+  case "$OSTYPE" in msys* | cygwin*) ;; *) skip "paths have no backslashes here" ;; esac
+  add_wt back
+  add_wt back-2
+  git -C "$REPO" merge -q --ff-only back
+  git -C "$REPO" merge -q back-2
+  local d="$HOME/.claude/projects/$(slug "$REPO")"
+  mkdir -p "$d"
+  jq -cn --arg f "$(cygpath -w "$TMP/back")\\file" '{file_path: $f}' >"$d/session.jsonl"
+  audit
+  [ "$(field "$TMP/back" BUCKET)" = "verify-recent-chat" ]
+  [ "$(field "$TMP/back-2" BUCKET)" = "safe" ]
 }
 
 @test "a sibling path with the same prefix is not a mention" {

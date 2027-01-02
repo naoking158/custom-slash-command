@@ -137,8 +137,8 @@ payload_of() {
   [ "$status" -eq 0 ]
   [ "$(grep -c 'id="review-payload"' "$TMP/s.html")" -eq 1 ]
   [ "$(grep -c '__MY_REVIEW_PAYLOAD__' "$TMP/s.html" || true)" -eq 0 ]
-  run jq -e '.review.schema_version == 1 and (.diff | length) > 0' \
-    <(payload_of "$TMP/s.html")
+  payload_of "$TMP/s.html" >"$TMP/payload.json"
+  run jq -e '.review.schema_version == 1 and (.diff | length) > 0' "$TMP/payload.json"
   [ "$status" -eq 0 ]
 }
 
@@ -149,7 +149,8 @@ payload_of() {
   [ "$status" -eq 0 ]
   [ "$(payload_of "$TMP/t.html" | grep -c '</script' || true)" -eq 0 ]
   # The payload still reparses, and the diff round-trips byte for byte.
-  run jq -e . <(payload_of "$TMP/t.html")
+  payload_of "$TMP/t.html" >"$TMP/payload.json"
+  run jq -e . "$TMP/payload.json"
   [ "$status" -eq 0 ]
   payload_of "$TMP/t.html" | jq -j '.diff' > "$TMP/roundtrip.patch"
   cmp "$TMP/roundtrip.patch" "$FIXTURES/script-tag.patch"
