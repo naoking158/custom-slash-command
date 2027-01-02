@@ -19,9 +19,24 @@ setup() {
   export HOME="$TMP/home" MY_TOOLKIT_DATA="$TMP/data"
   mkdir -p "$HOME" "$TMP/real" "$TMP/tools"
   local t
-  for t in bash head grep readlink; do ln -s "$(command -v "$t")" "$TMP/tools/$t"; done
+  for t in bash head grep readlink; do link_tool "$TMP/tools" "$t"; done
+  TOOLS="$TMP/tools"
+  # A Windows program finds no script: the shims' binary needs the real sh.exe,
+  # in a directory that holds no git or gh.
+  case "$OSTYPE" in msys* | cygwin*)
+    TOOLS="$TOOLS:$(dirname "$(type -P sh)")"
+    [ ! -e "${TOOLS##*:}/git" ] && [ ! -e "${TOOLS##*:}/gh" ] ;;
+  esac
   printf '#!/bin/bash\necho "real gh $*"\n' | fake_bin "$TMP/real/gh"
-  ln -s "$(git --exec-path)/git" "$TMP/real/git"
+  link_git
+}
+
+# link_git — the real git as $TMP/real/git.
+link_git() {
+  case "$OSTYPE" in
+    msys* | cygwin*) link_tool "$TMP/real" git ;;
+    *) ln -s "$(git --exec-path)/git" "$TMP/real/git" ;;
+  esac
 }
 
 teardown() {
@@ -66,41 +81,41 @@ shims_path() {
 }
 
 @test "git runs the real git when the shims of two checkouts are on PATH" {
-  run limited env PATH="$(shims_path):$TMP/real:$TMP/tools" git --version
+  run limited env PATH="$(shims_path):$TMP/real:$TOOLS" git --version
   [ "$status" -eq 0 ]
   [[ "$output" == "git version"* ]]
 }
 
 @test "gh runs the real gh when the shims of two checkouts are on PATH" {
-  run limited env PATH="$(shims_path):$TMP/real:$TMP/tools" gh --version
+  run limited env PATH="$(shims_path):$TMP/real:$TOOLS" gh --version
   [ "$status" -eq 0 ]
   [ "$output" = "real gh --version" ]
 }
 
 @test "git without a binary runs the real git when the shims of two checkouts are on PATH" {
-  run limited env PATH="$(shims_path nobin):$TMP/real:$TMP/tools" git --version
+  run limited env PATH="$(shims_path nobin):$TMP/real:$TOOLS" git --version
   [ "$status" -eq 0 ]
   [[ "$output" == "git version"* ]]
 }
 
 @test "git is stopped when only shims are on PATH" {
-  run -127 limited env PATH="$(shims_path):$TMP/tools" git --version
+  run -127 limited env PATH="$(shims_path):$TOOLS" git --version
   [[ "$output" == *"git が shim の後の PATH にない"* ]]
 }
 
 @test "git without a binary is stopped when only shims are on PATH" {
-  run -127 limited env PATH="$(shims_path nobin):$TMP/tools" git --version
+  run -127 limited env PATH="$(shims_path nobin):$TOOLS" git --version
   [[ "$output" == *"git が shim の後の PATH にない"* ]]
 }
 
 @test "gh is stopped when no real gh is on PATH" {
   rm "$TMP/real/gh"
-  run -127 limited env PATH="$(shims_path):$TMP/real:$TMP/tools" gh --version
+  run -127 limited env PATH="$(shims_path):$TMP/real:$TOOLS" gh --version
   [[ "$output" == *"gh が shim の後の PATH にない"* ]]
 }
 
 @test "gh is stopped when no real git is on PATH" {
   rm "$TMP/real/git"
-  run -127 limited env PATH="$(shims_path):$TMP/real:$TMP/tools" gh --version
+  run -127 limited env PATH="$(shims_path):$TMP/real:$TOOLS" gh --version
   [[ "$output" == *"git が shim の後の PATH にない"* ]]
 }

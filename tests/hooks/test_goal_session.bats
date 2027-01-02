@@ -37,7 +37,8 @@ SH
 }
 
 skill_payload() { jq -cn --arg s "$1" --arg cwd "$2" '{tool_name: "Skill", tool_input: {skill: $s, args: "ship the thing"}, cwd: $cwd}'; }
-bash_payload() { jq -cn --arg c "$1" --arg cwd "$2" '{tool_name: "Bash", tool_input: {command: $c}, cwd: $cwd}'; }
+# The command goes through stdin: Git Bash rewrites an argument like /opt/x.
+bash_payload() { printf '%s' "$1" | jq -Rsc --arg cwd "$2" '{tool_name: "Bash", tool_input: {command: .}, cwd: $cwd}'; }
 mcp_payload() { jq -cn --arg n "$1" --arg cwd "$2" '{tool_name: $n, tool_input: {}, cwd: $cwd}'; }
 
 # decision HOOK PAYLOAD — the permissionDecision the hook prints, or "none".
@@ -81,10 +82,9 @@ decision() {
 }
 
 @test "arm: a marker it cannot write denies the Skill call" {
-  local git_dir="${MARKER%/*}"
-  chmod a-w "$git_dir"
+  # A link into no directory: nothing can be written there, whoever runs this.
+  ln -s "$TMP/no-such-dir/marker" "$MARKER"
   CLAUDE_PROJECT_DIR="$TMP/wt" run bash "$ARM" < <(skill_payload my:autopilot "$TMP/wt")
-  chmod u+w "$git_dir"
   [ "$status" -eq 0 ]
   [ "$(printf '%s' "$output" | jq -r .hookSpecificOutput.permissionDecision)" = deny ]
 }
@@ -131,8 +131,8 @@ decision() {
   local script tool
   for script in goal-deny.sh outbound-guard.sh; do
     for tool in Bash PowerShell mcp__notion__notion-update-page; do
-      jq -e --arg s "/scripts/hooks/$script\"" --arg t "$tool" \
-        '[.hooks.PreToolUse[] | select(.matcher as $m | $t | test("^(" + $m + ")$")) | .hooks[].command | select(endswith($s))] | length == 1' \
+      jq -e --arg s "scripts/hooks/$script\"" --arg t "$tool" \
+        '[.hooks.PreToolUse[] | select(.matcher as $m | $t | test("^(" + $m + ")$")) | .hooks[].command | select(endswith("/" + $s))] | length == 1' \
         "$hooks" >/dev/null || { echo "$script does not run on $tool"; return 1; }
     done
   done

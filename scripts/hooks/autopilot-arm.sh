@@ -19,6 +19,8 @@
 # exits non-zero.
 # Dependencies: bash, jq, git, orca.
 set -u
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 deny() {
   printf '{"hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"autopilot-arm: %s"}}\n' "$1"

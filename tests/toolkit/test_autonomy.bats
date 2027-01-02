@@ -127,7 +127,7 @@ record() {
 @test "guard: a configured repository without a record cannot merge, and the reason says how to check" {
   run --separate-stderr bash -c 'cd "$1" && PATH="$2:$PATH" gh pr merge 3 --squash' _ "$REPO" "$SHIMS"
   [ "$status" -eq 1 ]
-  [[ "$stderr" == *"$REPO_ROOT/scripts/lib/autonomy.sh \"$REPO\" "* ]]
+  [[ "$stderr" == *"$(native "$REPO_ROOT")/scripts/lib/autonomy.sh \"$(native "$REPO")\" "* ]]
   [ ! -e "$GH_LOG" ]
 
   record "$(date +%s)"

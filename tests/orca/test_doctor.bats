@@ -26,9 +26,10 @@ setup() {
   export MY_TOOLKIT_DATA="$TMP/data"
   export MY_AUTONOMY_CONF="$TMP/autonomy.conf"
   export ORCA_TERMINAL_HANDLE="term_fake"
-  case "${OSTYPE:-}" in darwin*) os=darwin ;; *) os=linux ;; esac
+  ext=""
+  case "${OSTYPE:-}" in darwin*) os=darwin ;; msys* | cygwin*) os=windows ext=.exe ;; *) os=linux ;; esac
   case "${HOSTTYPE:-}" in arm64 | aarch64) arch=arm64 ;; *) arch=amd64 ;; esac
-  BIN_NAME="my-toolkit-$os-$arch"
+  BIN_NAME="my-toolkit-$os-$arch$ext"
 }
 
 teardown() {

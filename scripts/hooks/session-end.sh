@@ -13,6 +13,8 @@
 #   - Must NEVER fail the session: always exit 0.
 # Dependencies: bash, jq.
 set -u
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 dir="${MY_TOOLKIT_DATA:-$HOME/.claude/my-toolkit}"
 mkdir -p "$dir" 2>/dev/null || exit 0

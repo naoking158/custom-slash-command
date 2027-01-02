@@ -14,6 +14,8 @@
 #
 # Dependencies: bash, jq (NFR-001: no python/node).
 set -euo pipefail
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 usage() {
   echo "usage: render-report.sh --review <json> --out <md>" >&2

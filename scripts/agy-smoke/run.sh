@@ -45,6 +45,8 @@
 # Exit codes: 0 every case OK, 1 a case was flagged, 2 usage error.
 # Dependencies: bash, jq, git, agy, xargs, mktemp.
 set -u
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 CC_TERMS='\$\{?CLAUDE_(?:SKILL_DIR|PLUGIN_ROOT)|\.claude/skills/my|subagent_type|AskUserQuestion|TodoWrite|run_in_background|permission_denials|claude -p|\bAgent tool\b|\bTask tool\b|\.claude/settings'
@@ -76,10 +78,11 @@ make_home() {
 
 # summarize SKILL DIR — print the case's summary JSON.
 summarize() {
-  local skill="$1" d="$2" denied
+  local skill="$1" d="$2" denied transcript="$2/transcript.jsonl"
   denied="$(grep -c 'auto-denied' "$d/stderr.txt" 2>/dev/null)"
+  [ -f "$transcript" ] || transcript=/dev/null
   jq -sc --arg skill "$skill" --arg terms "$CC_TERMS" --argjson denied "${denied:-0}" \
-    --slurpfile tr <(cat "$d/transcript.jsonl" 2>/dev/null || true) '
+    --slurpfile tr "$transcript" '
     ([.[] | select(.event == "step_update" and .step_update.state != "ACTIVE")
       | .step_update]) as $steps
     | ([.[] | select(.event == "result") | .result] | first) as $r

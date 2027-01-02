@@ -27,6 +27,8 @@
 # always exit 0 so the prompt is never blocked or delayed by an error.
 # Dependencies: bash, jq, grep, awk, sed.
 set -u
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 dir="${MY_TOOLKIT_DATA:-$HOME/.claude/my-toolkit}"
 

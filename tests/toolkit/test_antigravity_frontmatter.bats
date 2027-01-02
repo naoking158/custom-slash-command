@@ -44,8 +44,8 @@ frontmatter() {
   done < <(printf '%s\n' "$REPO_ROOT"/agents/*.md)
 }
 
-@test "rules/AGENTS.md is the principles file and the principles have no frontmatter" {
-  [ "$(readlink "$REPO_ROOT/rules/AGENTS.md")" = "principles.md" ]
+@test "rules/AGENTS.md is a copy of the principles file and the principles have no frontmatter" {
+  cmp "$REPO_ROOT/rules/principles.md" "$REPO_ROOT/rules/AGENTS.md" || { echo "copy rules/principles.md to rules/AGENTS.md"; return 1; }
   [ "$(head -n1 "$REPO_ROOT/rules/principles.md")" != "---" ]
 }
 

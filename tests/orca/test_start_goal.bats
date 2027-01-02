@@ -159,7 +159,7 @@ GOAL='README を直す。"引用" と `code` と $HOME
   run_start_goal --name g1 "$REPO" "$GOAL"
   [ "$status" -eq 0 ]
   [ "$output" = "[start-goal] exit=0 $TMP/wt/g1" ]
-  [ "$(arg_of create --repo)" = "path:$REPO" ]
+  [ "$(arg_of create --repo)" = "path:$(native "$REPO")" ]
   [ "$(arg_of create --name)" = "g1" ]
   [ "$(arg_of create --base-branch)" = "origin/trunk" ]
   grep -qx -- --no-parent "$TMP/create.args"
@@ -211,7 +211,7 @@ GOAL='README を直す。"引用" と `code` と $HOME
   MY_ORCA_PROFILE=private run_start_goal --name a1 "$REPO" "$GOAL"
   [ "$status" -eq 0 ]
   [ "$(arg_of launch --agent)" = antigravity ]
-  [ "$(jq -r '.["goal-deny"].PreToolUse[0].hooks[0].command' "$TMP/hooks-at-launch.json")" = "$REPO_ROOT/scripts/hooks/antigravity-goal-deny.sh" ]
+  [ "$(jq -r '.["goal-deny"].PreToolUse[0].hooks[0].command' "$TMP/hooks-at-launch.json")" = "$(native "$REPO_ROOT/scripts/hooks/antigravity-goal-deny.sh")" ]
   [ "$(jq -r '.["goal-deny"].PreToolUse[0].matcher' "$TMP/hooks-at-launch.json")" = "*" ]
   [ "$(jq -r '.permissions.deny[]' "$TMP/settings-at-launch.json")" = "$(deny_rules)" ]
   [ -z "$(git -C "$TMP/wt/a1" status --porcelain)" ]
@@ -348,7 +348,7 @@ JSON
   run_start_goal "$REPO" "$GOAL"
   [ "$status" -eq 2 ]
   [ "$(last_line)" = "[start-goal] exit=2 -" ]
-  [[ "$stderr" == *"orca repo add --path $REPO"* ]]
+  [[ "$stderr" == *"orca repo add --path $(native "$REPO")"* ]]
   run ! called "agent launch"
 }
 

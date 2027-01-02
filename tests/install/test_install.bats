@@ -208,8 +208,9 @@ assert_links_to_repo() {
 }
 
 @test "install: a symlink that cannot be created fails the install instead of reporting it created" {
-  mkdir -p "$HOME/.claude/skills"
-  chmod a-w "$HOME/.claude/skills"
+  # Nothing can be made under a file, whoever runs this.
+  mkdir -p "$HOME/.claude"
+  echo x >"$HOME/.claude/skills"
 
   run bash "$INSTALL"
   [ "$status" -ne 0 ]
@@ -382,9 +383,10 @@ agy_settings() { printf '%s' "$HOME/.gemini/antigravity-cli/settings.json"; }
   jq -e '.colorScheme == "dark" and .permissions.deny == ["command(sudo)"]
     and .permissions.allow[0] == "command(make)"
     and (.permissions.allow | index("command(git status)") and index("command(gh pr view)"))' "$(agy_settings)"
-  jq -e --arg d "$HOME/.local/state/autopilot" '.permissions.allow | index("write_file(\($d))")' "$(agy_settings)"
-  jq -e --arg d "$HOME/.gemini/antigravity-cli/brain" '.permissions.allow | index("write_file(\($d))")' "$(agy_settings)"
-  [ "$(ls -l "$(agy_settings)" | cut -c1-10)" = "-rw-------" ]
+  jq -e --arg r "write_file($HOME/.local/state/autopilot)" '.permissions.allow | index($r)' "$(agy_settings)"
+  jq -e --arg r "write_file($HOME/.gemini/antigravity-cli/brain)" '.permissions.allow | index($r)' "$(agy_settings)"
+  # Git Bash keeps no file mode on NTFS; the user folder's ACL guards it there.
+  case "$OSTYPE" in msys* | cygwin*) ;; *) [ "$(ls -l "$(agy_settings)" | cut -c1-10)" = "-rw-------" ] ;; esac
   run bash "$INSTALL"
   [ "$(jq '[.permissions.allow[] | select(. == "command(git status)")] | length' "$(agy_settings)")" -eq 1 ]
 }

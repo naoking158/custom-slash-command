@@ -75,6 +75,8 @@
 # fallbacks (for tests; on macOS and Linux only the rules copy exists).
 
 set -euo pipefail
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 case "${BASH_SOURCE[0]}" in */*) self_dir="${BASH_SOURCE[0]%/*}" ;; *) self_dir=. ;; esac
 SCRIPT_DIR="$(cd "$self_dir" && pwd -P)"

@@ -264,8 +264,9 @@ side, only this guard stands between the agent and the default branch.
 cannot ship rules, so `install.sh` links each file into `~/.claude/rules/`,
 except the two Antigravity-only files:
 
-- `rules/AGENTS.md` is a symlink to `principles.md`. Antigravity loads a
-  plugin's `rules/AGENTS.md` as an always-on rule. The principles themselves
+- `rules/AGENTS.md` is a copy of `principles.md` (a test compares them; a
+  symlink would be checked out as a one-line file on Windows). Antigravity
+  loads a plugin's `rules/AGENTS.md` as an always-on rule. The principles themselves
   carry no frontmatter, because Claude Code stops loading a rule whose
   frontmatter has no `paths`.
 - `rules/antigravity.md` tells Antigravity how to read the Claude Code terms in
@@ -564,18 +565,20 @@ Design rules the repo follows:
 
 ## Development
 
-The tests come in two parts. The bats suites under `tests/` test the scripts and hooks as processes. The Go tests in `internal/outboundguard/` test the outbound guard's rules: each case runs a command in bash with the shims and git hooks on, against a bare repository and a stub `gh`; bats alone does not check them. The tools (bats, Go, shellcheck) are pinned in `mise.toml`.
+The tests come in two parts. The bats suites under `tests/` test the scripts and hooks as processes. The Go tests in `internal/outboundguard/` test the outbound guard's rules: each case runs a command in bash with the shims and git hooks on, against a bare repository and a stub `gh`; bats alone does not check them. The tools (bats, Go, shellcheck) are pinned in `mise.toml`. No test reaches the real `gh`: `tests/no-gh/gh` fails every call a test did not stub.
 
 ```bash
 tests/all-parallel.sh       # every test once: bats suites in parallel and go test at the same time
 tests/run.sh                # the CI gate: bats under the bash on PATH and under /bin/bash, then go test
 tests/parallel.sh [FILE]... # bats suites only, in parallel (default: tests/)
 go test ./...               # Go tests only
-mise run lint               # shellcheck, go vet, gofmt, and a check that bin/ is built from the source
+mise run lint               # scripts/lint.sh: shellcheck, go vet, gofmt, and a check that bin/ is built from the source
 ./scripts/install.sh --check
 ```
 
 `tests/all-parallel.sh` is for iterating; it uses only the bash on PATH. Run `tests/run.sh` (or `mise run test`) before a pull request: macOS hooks run under `/bin/bash` 3.2, and only that script runs the bats suites under it. After changing `cmd/` or `internal/`, rebuild the committed binaries with `scripts/build-bin.sh`.
+
+On Windows, `mise run test`, `mise run test:parallel` and `mise run lint` work from PowerShell and Git Bash: they run the scripts in the bash of Git for Windows. bats has no Windows build, so `tests/run.sh` runs the suites with `tests/parallel.sh` there. The tests make symlinks, so turn on Developer Mode.
 
 ## License
 

@@ -19,6 +19,8 @@
 #
 # Dependencies: bash, awk, perl, jq (NFR-001: no python/node).
 set -euo pipefail
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 usage() {
   echo "usage: diff-hunks.sh --diff <patch-file> --out <dir>" >&2

@@ -34,7 +34,7 @@ LABEL=human-approved
 is_guardrail() {
   case "$1" in
     .github/*|.claude/*|scripts/ci/*|scripts/hooks/*|orca/settings/*) return 0 ;;
-    mise.toml|tests/run.sh|tests/setup_suite.bash) return 0 ;;
+    mise.toml|scripts/lint.sh|tests/run.sh|tests/parallel.sh|tests/setup_suite.bash) return 0 ;;
     scripts/lib/autonomy.sh|scripts/lib/guard-deps.sh|scripts/lib/wait-ci.sh) return 0 ;;
     hooks/hooks.json|hooks.json|orca/bin/start-goal|skills/autopilot/SKILL.md) return 0 ;;
     bin/*|cmd/*|internal/outboundguard/*|go.mod|go.sum|scripts/build-bin.sh) return 0 ;;

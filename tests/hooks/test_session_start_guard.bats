@@ -49,7 +49,7 @@ guard_decision() {
     [ "$status" -eq 0 ]
     [ "${lines[0]}" = "$REPO_ROOT/scripts/hooks/shims/gh" ]
     [ "${lines[1]}" = "$REPO_ROOT/scripts/hooks/shims/git" ]
-    [ "${lines[2]}" = "$MY_TOOLKIT_DATA/git-hooks" ]
+    [ "${lines[2]}" -ef "$MY_TOOLKIT_DATA/git-hooks" ]
   done
   [ -x "$MY_TOOLKIT_DATA/git-hooks/pre-push" ]
 }
@@ -63,7 +63,7 @@ guard_decision() {
   run env GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=user.name GIT_CONFIG_VALUE_0=someone \
     bash -c '. "$CLAUDE_ENV_FILE"; git config --get user.name; git config --get core.hooksPath; echo "$GIT_CONFIG_COUNT"'
   [ "${lines[0]}" = someone ]
-  [ "${lines[1]}" = "$MY_TOOLKIT_DATA/git-hooks" ]
+  [ "${lines[1]}" -ef "$MY_TOOLKIT_DATA/git-hooks" ]
   [ "${lines[2]}" = 2 ]
 }
 

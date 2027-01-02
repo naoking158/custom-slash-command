@@ -10,9 +10,20 @@
 #     would judge a fixture's push to its default branch.
 # Then puts tests/no-gh first on PATH: a test that did not put its own gh in
 # front of it fails there instead of calling the real gh with the user's login.
+# On Windows it also makes `ln -s` create links: Git Bash copies by default,
+# and needs Developer Mode (or an administrator) for links.
 # A test of the guard names the shims and hooks it runs itself.
 # Clears once per file run: bats sources the file again for each test, and
 # what setup_file exports stays.
+
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
+
+# native PATH — print PATH as git and other Windows programs write it
+# (C:/x/y); PATH itself on other systems.
+native() {
+  case "${OSTYPE:-}" in msys* | cygwin*) cygpath -lm "$1" ;; *) printf '%s\n' "$1" ;; esac
+}
 
 # no_gh_path — print the PATH entries that stand in front of the real gh. On
 # Windows a second one holds a gh.exe that only fails, for a program that
@@ -46,6 +57,7 @@ test_env_clear() {
     esac
   done
   no_gh="$(no_gh_path)" || exit 1
+  case "${OSTYPE:-}" in msys* | cygwin*) export MSYS="${MSYS:+$MSYS }winsymlinks:nativestrict" ;; esac
   local IFS=:
   for dir in $PATH; do
     case ":$no_gh:" in *":$dir:"*) continue ;; esac

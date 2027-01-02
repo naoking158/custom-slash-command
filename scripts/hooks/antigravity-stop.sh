@@ -13,6 +13,8 @@
 # Always prints {"decision":""} and exits 0, so it never changes the turn.
 # Dependencies: bash, jq, grep, and those of the two hooks.
 set -u
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 dir="${MY_TOOLKIT_DATA:-$HOME/.claude/my-toolkit}"

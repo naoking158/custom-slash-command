@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -257,7 +258,7 @@ func draftOnly(c *Call, remote string, named bool, remoteRef string) {
 		url = c.Args[1]
 	}
 	host, slug, ok := pushedRepo(url)
-	if !ok && named && (strings.HasPrefix(url, "/") || strings.HasPrefix(url, "file://")) {
+	if !ok && named && (filepath.IsAbs(url) || strings.HasPrefix(url, "/") || strings.HasPrefix(url, "file://")) {
 		configured, found := git(c.Dir, "config", "--get", "remote."+remote+".pushurl")
 		if !found {
 			configured, _ = git(c.Dir, "config", "--get", "remote."+remote+".url")

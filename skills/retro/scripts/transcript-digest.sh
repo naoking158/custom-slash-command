@@ -20,6 +20,8 @@
 # 2 the file is in neither format.
 # Dependencies: bash, jq.
 set -u
+# jq.exe ends its lines with CRLF; -b makes it write LF.
+if [[ "${OSTYPE:-}" =~ ^(msys|cygwin) ]] && command -v jq >/dev/null; then jq() { command jq -b "$@"; }; fi
 
 [ $# -eq 1 ] || { echo "usage: transcript-digest.sh <transcript.jsonl>" >&2; exit 1; }
 [ -r "$1" ] || { echo "transcript-digest.sh: cannot read $1" >&2; exit 1; }

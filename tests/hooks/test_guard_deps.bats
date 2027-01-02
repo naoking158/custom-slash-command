@@ -32,7 +32,7 @@ bin_without() {
   local dir="$TMP/bin-no-$1" tool
   mkdir -p "$dir"
   for tool in bash cat grep dirname git sed sort jq; do
-    [ "$tool" = "$1" ] || ln -sf "$(command -v "$tool")" "$dir/$tool"
+    [ "$tool" = "$1" ] || link_tool "$dir" "$tool"
   done
   printf '%s' "$dir"
 }
@@ -45,7 +45,7 @@ guard_tree() {
   ln -sf "$REPO_ROOT/scripts/hooks/outbound-guard.sh" "$REPO_ROOT/scripts/hooks/antigravity-guard.sh" "$tree/scripts/hooks/"
   ln -sf "$REPO_ROOT/scripts/lib/guard-deps.sh" "$tree/scripts/lib/"
   if [ $# -gt 0 ]; then
-    for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64; do
+    for target in darwin-arm64 darwin-amd64 linux-arm64 linux-amd64 windows-amd64.exe; do
       printf '#!/bin/bash\n%s\n' "$1" | fake_bin "$tree/bin/my-toolkit-$target"
     done
   fi
