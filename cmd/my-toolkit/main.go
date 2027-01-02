@@ -20,6 +20,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -161,7 +162,7 @@ func shim(prog string, args []string, judge func(*outboundguard.Call) string, ru
 		fmt.Fprintf(os.Stderr, "outbound-guard: %s を起動できない: %v\n", prog, err)
 		os.Exit(126)
 	}
-	run(exec.Command(prog, runArgs...), data, read)
+	run(outboundguard.Command(context.Background(), prog, runArgs...), data, read)
 }
 
 // run runs cmd with this process's standard streams, or with data as its
@@ -216,15 +217,12 @@ func hook(name string, args []string) {
 		return
 	}
 	data, read := c.Stdin()
-	if runtime.GOOS == "windows" {
-		run(exec.Command("sh", append([]string{"-c", `exec "$0" "$@"`, own}, args...)...), data, read)
-	}
-	if !read {
+	if !read && runtime.GOOS != "windows" {
 		err := syscall.Exec(own, append([]string{own}, args...), os.Environ())
 		fmt.Fprintf(os.Stderr, "outbound-guard: %s を起動できない: %v\n", own, err)
 		os.Exit(126)
 	}
-	run(exec.Command(own, args...), data, read)
+	run(outboundguard.Command(context.Background(), own, args...), data, read)
 }
 
 // ownHook returns the repository's own hook called name: in the
@@ -232,7 +230,7 @@ func hook(name string, args []string) {
 // common dir>/hooks. It returns "" when there is none or it is the guard's.
 func ownHook(dir, name, guardHooks string) string {
 	hooks := ""
-	if out, err := exec.Command(outboundguard.GitPath, "config", "--show-scope", "--get-all", "core.hooksPath").Output(); err == nil {
+	if out, err := outboundguard.Command(context.Background(), outboundguard.GitPath, "config", "--show-scope", "--get-all", "core.hooksPath").Output(); err == nil {
 		for _, l := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
 			if scope, v, ok := strings.Cut(l, "\t"); ok && scope != "command" {
 				hooks = v
@@ -240,7 +238,7 @@ func ownHook(dir, name, guardHooks string) string {
 		}
 	}
 	if hooks == "" {
-		out, err := exec.Command(outboundguard.GitPath, "rev-parse", "--git-common-dir").Output()
+		out, err := outboundguard.Command(context.Background(), outboundguard.GitPath, "rev-parse", "--git-common-dir").Output()
 		if err != nil {
 			return ""
 		}

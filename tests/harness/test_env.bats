@@ -4,7 +4,9 @@
 # Contract under test:
 #   - After it, no GIT_*, GH_*, MY_*, CLAUDE_*, ORCA_* or AGY_* variable is
 #     left, and no PATH entry holds the guard's git or gh shim, linked or not;
-#     the other PATH entries stay in order.
+#     the other PATH entries stay in order, after tests/no-gh.
+#   - A gh call reaches the stub the test put on PATH, through the shim or not;
+#     without a stub it fails, and the real gh is never run.
 #   - What setup_file exports reaches every test of the file.
 #   - Every bats file under tests/ loads it.
 
@@ -30,7 +32,8 @@ setup() {
     bash -c '. "$1/tests/test_env.bash"; env | grep -E "^(GIT|GH|MY|CLAUDE|ORCA|AGY)_" ; echo "PATH=$PATH"' _ "$REPO_ROOT"
   [ "$status" -eq 0 ]
   [ "${#lines[@]}" -eq 1 ]
-  [ "${lines[0]}" = "PATH=$TMP/other:$PATH" ]
+  no_gh="$(no_gh_path)"
+  [ "${lines[0]}" = "PATH=$no_gh:$TMP/other:${PATH#"$no_gh:"}" ]
 }
 
 @test "a variable setup_file exports stays in the test" {
@@ -43,4 +46,29 @@ setup() {
     grep -qx 'load ../test_env' "$f" || missing="$missing $f"
   done < <(find "$REPO_ROOT/tests" -name '*.bats' -type f)
   [ -z "$missing" ] || { echo "not loading tests/test_env.bash:$missing"; return 1; }
+}
+
+@test "gh reaches the test's stub through the shim, with its arguments as given" {
+  mkdir -p "$TMP/stub"
+  printf '#!/bin/sh\nprintf "stub:"\nprintf "[%%s]" "$@"\n' >"$TMP/stub/gh"
+  chmod +x "$TMP/stub/gh"
+  cd "$TMP"
+  PATH="$REPO_ROOT/scripts/hooks/shims:$TMP/stub:$PATH" run gh pr view 3 '*' "it's" 'a "b" \c' ''
+  [ "$status" -eq 0 ]
+  [ "$output" = "stub:[pr][view][3][*][it's][a \"b\" \\c][]" ]
+}
+
+@test "gh without a stub fails, through the shim or not, and the real gh is not run" {
+  run gh --version
+  [ "$status" -eq 97 ]
+  PATH="$REPO_ROOT/scripts/hooks/shims:$PATH" run gh --version
+  [ "$status" -eq 97 ]
+  [[ "$output" == *"no-gh: a test called gh without a stub"* ]]
+}
+
+@test "on Windows a program that looks for gh.exe finds one that only fails" {
+  case "$OSTYPE" in msys* | cygwin*) ;; *) skip "gh has no .exe here" ;; esac
+  PATH="${PATH#*:}" run gh pr view 3
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
 }

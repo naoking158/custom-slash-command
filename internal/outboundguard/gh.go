@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -435,7 +434,7 @@ func checksPassed(c *Call, repo, selector string) string {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, GhPath, args...)
+	cmd := Command(ctx, GhPath, args...)
 	cmd.Dir = c.Dir
 	out, err := cmd.Output()
 	var pr struct {
